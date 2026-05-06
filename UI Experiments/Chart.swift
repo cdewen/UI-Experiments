@@ -19,6 +19,7 @@ struct ChartView: View {
     
     @State private var selectedDays = 7
     @State private var isExpanded = false
+    @State private var selectedDate: Date?
 
     private let options = [7, 30, 90]
     private let animation = Animation.easeOut(duration: 0.2)
@@ -45,6 +46,11 @@ struct ChartView: View {
             .map(\.revenue)
             .reduce(0, +)
     }
+
+    private var displayedRevenue: Int {
+        guard let snappedSelectedDate else { return totalVisibleRevenue }
+        return visibleData.first(where: { $0.date == snappedSelectedDate })?.revenue ?? totalVisibleRevenue
+    }
     
     private var visibleXDomain: ClosedRange<Date> {
         let today = Calendar.current.startOfDay(for: Date())
@@ -53,15 +59,27 @@ struct ChartView: View {
 
         return firstDate...lastDate
     }
-    
+
+    private var snappedSelectedDate: Date? {
+        guard let selectedDate else { return nil }
+        return visibleData.min {
+            abs($0.date.timeIntervalSince(selectedDate)) < abs($1.date.timeIntervalSince(selectedDate))
+        }?.date
+    }
+
     var body: some View {
-        VStack {
-            HStack {
+        VStack(alignment: .leading) {
+            
+            if let snappedSelectedDate {
+                Text(snappedSelectedDate, format: .dateTime.month(.abbreviated).day())
+                    .fontWeight(.medium)
+                    .monospacedDigit()
+            } else {
                 HStack(spacing: 4) {
                     Text("Last")
                         .fontWeight(.medium)
 
-                    HStack(spacing: isExpanded ? 12 : 0) {
+                    HStack(spacing: isExpanded ? 8 : 0) {
                         ForEach(options, id: \.self) { option in
                             let isVisible = isExpanded || option == selectedDays
                             
@@ -103,18 +121,23 @@ struct ChartView: View {
                         isExpanded.toggle()
                     }
                 }
-                
-                Spacer()
             }
             
-            Chart(visibleData) { point in
-                LineMark(
-                    x: .value("Date", point.date),
-                    y: .value("Revenue", point.revenue)
-                )
-                .foregroundStyle(.green)
-                .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.catmullRom)
+            Chart {
+                ForEach(visibleData) { point in
+                    LineMark(
+                        x: .value("Date", point.date),
+                        y: .value("Revenue", point.revenue)
+                    )
+                    .foregroundStyle(.green)
+                    .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                    .interpolationMethod(.catmullRom)
+                }
+                if let snappedSelectedDate {
+                    RuleMark(x: .value("Selected Date", snappedSelectedDate))
+                        .foregroundStyle(.black)
+                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
             }
             .transaction { $0.animation = nil }
             .chartXScale(domain: visibleXDomain)
@@ -128,29 +151,25 @@ struct ChartView: View {
                     )
                 }
             }
+            .chartXSelection(value: $selectedDate)
             .frame(width: 300, height: 150)
             
             Divider()
             
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Revenue")
-                        .font(.headline)
-                        .foregroundStyle(.gray)
+            VStack(alignment: .leading) {
+                Text("Revenue")
+                    .font(.headline)
+                    .foregroundStyle(.gray)
 
-                    Text(
-                        totalVisibleRevenue,
-                        format: .currency(code: "USD").precision(.fractionLength(0))
-                    )
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .monospacedDigit()
-                        .contentTransition(.numericText(value: Double(totalVisibleRevenue)))
-                }
-                
-                Spacer()
-                
-                VStack { }
+                Text(
+                    displayedRevenue,
+                    format: .currency(code: "USD").precision(.fractionLength(0))
+                )
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .monospacedDigit()
+                    .contentTransition(.numericText(value: Double(displayedRevenue)))
+                    .animation(.easeOut(duration: 0.15), value: displayedRevenue)
             }
         }
         .padding()
