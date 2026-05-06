@@ -51,7 +51,7 @@ struct ChartView: View {
         guard let snappedSelectedDate else { return totalVisibleRevenue }
         return visibleData.first(where: { $0.date == snappedSelectedDate })?.revenue ?? totalVisibleRevenue
     }
-    
+
     private var visibleXDomain: ClosedRange<Date> {
         let today = Calendar.current.startOfDay(for: Date())
         let firstDate = visibleData.first?.date ?? today
@@ -83,9 +83,9 @@ struct ChartView: View {
                         ForEach(options, id: \.self) { option in
                             let isVisible = isExpanded || option == selectedDays
                             
-                            Text("\(option)")
-                                .fontWeight(.medium)
-                                .foregroundColor(selectedDays == option ? .primary : .gray)
+                                Text("\(option)")
+                                    .fontWeight(.medium)
+                                    .foregroundColor(selectedDays == option ? .primary : .secondary)
                                 .fixedSize(horizontal: true, vertical: false)
                                 .opacity(isVisible ? 1 : 0)
                                 .scaleEffect(isVisible ? 1 : 0.8)
@@ -109,11 +109,11 @@ struct ChartView: View {
                     Text("days")
                         .fontWeight(.medium)
 
-                    Image(systemName: "chevron.right")
-                        .font(.footnote)
-                        .fontWeight(.bold)
-                        .foregroundStyle(.gray)
-                        .opacity(isExpanded ? 0 : 1)
+                        Image(systemName: "chevron.right")
+                            .font(.footnote)
+                            .fontWeight(.bold)
+                            .foregroundStyle(.secondary)
+                            .opacity(isExpanded ? 0 : 1)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture {
@@ -123,43 +123,49 @@ struct ChartView: View {
                 }
             }
             
-            Chart {
-                ForEach(visibleData) { point in
-                    LineMark(
-                        x: .value("Date", point.date),
-                        y: .value("Revenue", point.revenue)
-                    )
+            ZStack {
+                Group {
+                    Chart {
+                        ForEach(visibleData) { point in
+                            LineMark(
+                                x: .value("Date", point.date),
+                                y: .value("Revenue", point.revenue)
+                            )
+
+                            .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                            .interpolationMethod(.catmullRom)
+                        }
+                        if let snappedSelectedDate {
+                            RuleMark(x: .value("Selected Date", snappedSelectedDate))
+                                .foregroundStyle(.secondary)
+                                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                        }
+                    }
                     .foregroundStyle(.green)
-                    .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                    .interpolationMethod(.catmullRom)
+                    .chartXScale(domain: visibleXDomain)
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .chartYAxis(.hidden)
+                    .chartXAxis {
+                        AxisMarks(values: [visibleXDomain.lowerBound, visibleXDomain.upperBound]) { value in
+                            AxisValueLabel(
+                                format: .dateTime.month(.abbreviated).day(),
+                                anchor: value.index == 0 ? .topLeading : .topTrailing
+                            )
+                        }
+                    }
+                    .chartXSelection(value: $selectedDate)
+                    .frame(width: 300, height: 150)
                 }
-                if let snappedSelectedDate {
-                    RuleMark(x: .value("Selected Date", snappedSelectedDate))
-                        .foregroundStyle(.black)
-                        .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                }
+                .id(selectedDays)
+                .transition(.blurReplace)
             }
-            .transaction { $0.animation = nil }
-            .chartXScale(domain: visibleXDomain)
-            .chartYScale(domain: .automatic(includesZero: false))
-            .chartYAxis(.hidden)
-            .chartXAxis {
-                AxisMarks(values: [visibleXDomain.lowerBound, visibleXDomain.upperBound]) { value in
-                    AxisValueLabel(
-                        format: .dateTime.month(.abbreviated).day(),
-                        anchor: value.index == 0 ? .topLeading : .topTrailing
-                    )
-                }
-            }
-            .chartXSelection(value: $selectedDate)
-            .frame(width: 300, height: 150)
             
             Divider()
             
             VStack(alignment: .leading) {
                 Text("Revenue")
                     .font(.headline)
-                    .foregroundStyle(.gray)
+                    .foregroundStyle(.secondary)
 
                 Text(
                     displayedRevenue,
@@ -169,13 +175,13 @@ struct ChartView: View {
                     .fontWeight(.bold)
                     .monospacedDigit()
                     .contentTransition(.numericText(value: Double(displayedRevenue)))
-                    .animation(.easeOut(duration: 0.15), value: displayedRevenue)
+                    .animation(.easeOut(duration: 0.1), value: displayedRevenue)
             }
         }
         .padding()
-        .background(.white)
+        .background(.background)
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(radius: 10)
+        .shadow(color: .primary.opacity(0.2), radius: 10)
         .fontDesign(.rounded)
         .fixedSize()
     }
