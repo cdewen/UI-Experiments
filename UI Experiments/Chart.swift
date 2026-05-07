@@ -22,17 +22,15 @@ struct ChartView: View {
     @State private var selectedDate: Date?
 
     private let options = [7, 30, 90]
-    private let animation = Animation.easeOut(duration: 0.2)
+    private let animation = Animation.easeOut(duration: 0.15)
     
     private var chartData: [RevenuePoint] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        let startDate = calendar.date(byAdding: .day, value: -90, to: today) ?? today
-        let span = max(revenue.count - 1, 1)
+        let startDate = calendar.date(byAdding: .day, value: -(revenue.count - 1), to: today) ?? today
 
         return revenue.enumerated().map { index, value in
-            let dayOffset = Int((Double(index) * 90.0 / Double(span)).rounded())
-            let date = calendar.date(byAdding: .day, value: dayOffset, to: startDate) ?? today
+            let date = calendar.date(byAdding: .day, value: index, to: startDate) ?? today
             return RevenuePoint(date: date, revenue: value)
         }
     }
@@ -112,7 +110,7 @@ struct ChartView: View {
                         Image(systemName: "chevron.right")
                             .font(.footnote)
                             .fontWeight(.bold)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(.tertiary)
                             .opacity(isExpanded ? 0 : 1)
                 }
                 .contentShape(Rectangle())
@@ -125,16 +123,14 @@ struct ChartView: View {
             
             ZStack {
                 Group {
-                    Chart {
-                        ForEach(visibleData) { point in
+                    Chart(visibleData) { point in
                             LineMark(
                                 x: .value("Date", point.date),
                                 y: .value("Revenue", point.revenue)
                             )
 
                             .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                            .interpolationMethod(.catmullRom)
-                        }
+                        
                         if let snappedSelectedDate {
                             RuleMark(x: .value("Selected Date", snappedSelectedDate))
                                 .foregroundStyle(.secondary)
@@ -157,7 +153,7 @@ struct ChartView: View {
                     .frame(width: 300, height: 150)
                 }
                 .id(selectedDays)
-                .transition(.blurReplace)
+                .transition(.opacity)
             }
             
             Divider()
@@ -181,7 +177,7 @@ struct ChartView: View {
         .padding()
         .background(.background)
         .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .primary.opacity(0.2), radius: 10)
+        .shadow(color: .secondary.opacity(0.5), radius: 10)
         .fontDesign(.rounded)
         .fixedSize()
     }
