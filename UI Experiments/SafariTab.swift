@@ -1,0 +1,331 @@
+//
+//  SafariTab.swift
+//  UI Experiments
+//
+//  Created by Carter Ewen on 6/29/26.
+//
+import SwiftUI
+
+struct TabModel: Identifiable {
+    let id = UUID()
+    var title: String
+}
+
+struct Demo2: View {
+    private static let pagerSpacing: CGFloat = 15
+    private static let barHeight: CGFloat = 45
+
+    @State private var pagerPosition: ScrollPosition = .init()
+    @State private var pagerContainerSize: CGSize = .zero
+    @State private var tabs: [TabModel] = ["Today", "Games", "Apps", "Arcade"].map {
+        TabModel(title: $0)
+    }
+    @State private var draftTitle: String = ""
+    @State private var provisionalTabID: UUID?
+    @FocusState private var focusedTab: UUID?
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: Self.pagerSpacing) {
+                ForEach(tabs) { tab in
+                    ConcentricRectangle(corners: .concentric, isUniform: true)
+                        .foregroundStyle(.green)
+                        .overlay(alignment: .top) {
+                            Text(tab.title)
+                                .font(.largeTitle)
+                                .fontWeight(.bold)
+                                .padding(.top, 60)
+                                .foregroundStyle(.primary)
+                        }
+                        .containerRelativeFrame(.horizontal)
+                        .ignoresSafeArea()
+                }
+            }
+        }
+        /// WE DONT NEED SCROLL AS THE SCROLL CAN BE DONE BY CUSTOM TAB BAR
+        .scrollDisabled(true)
+        .scrollIndicators(.hidden)
+        .scrollPosition($pagerPosition)
+        .onScrollGeometryChange(for: CGSize.self) {
+            $0.containerSize
+        } action: { _, newValue in
+            pagerContainerSize = newValue
+        }
+        .overlay(alignment: .bottom) {
+            customBottomBar()
+        }
+        .background(.fill.tertiary)
+    }
+
+    private func customBottomBar() -> some View {
+        HStack(spacing: 10) {
+            CustomTabBar {
+                ForEach($tabs) { $tab in
+                    TabTitleField(
+                        tabID: tab.id,
+                        title: tab.title,
+                        draftTitle: $draftTitle,
+                        focusedTab: $focusedTab,
+                        onBeginEditing: { beginEditing(tabID: tab.id) },
+                        onSubmit: { finishEditing(tabID: tab.id) }
+                    )
+                    .containerValue(\.tabID, tab.id)
+                }
+            } menu: { tabID in
+                Button {
+                    beginEditing(tabID: tabID)
+                } label: {
+                    Label("Rename", systemImage: "pencil")
+                }
+
+                Button {
+                    createList(at: tabID)
+                } label: {
+                    Label("New List", systemImage: "plus")
+                }
+
+                if tabs.count > 1 {
+                    Divider()
+
+                    Button(role: .destructive) {
+                        removeTab(tabID)
+                    } label: {
+                        Label("Delete List", systemImage: "trash")
+                    }
+                }
+            } onProgressChange: { progress in
+                let newPagerPos = (pagerContainerSize.width + Self.pagerSpacing) * progress
+                pagerPosition.scrollTo(x: newPagerPos)
+            }
+
+            Button {
+
+            } label: {
+                Image(systemName: "plus")
+                    .font(.title3)
+                    .frame(width: Self.barHeight, height: Self.barHeight)
+                    .background(.tint, in: .circle)
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .frame(height: Self.barHeight)
+        .padding(.horizontal, 20)
+        .padding(.bottom, focusedTab != nil ? 16 : 0)
+    }
+
+    private func beginEditing(tabID: UUID) {
+        guard let tab = tabs.first(where: { $0.id == tabID }) else { return }
+
+        draftTitle = tab.title
+        withAnimation(.smooth(duration: 0.3)) {
+            focusedTab = tabID
+        }
+    }
+
+    private func finishEditing(tabID: UUID) {
+        let trimmed = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else {
+            focusedTab = nil
+            return
+        }
+
+        if trimmed.isEmpty {
+            if provisionalTabID == tabID {
+                withAnimation(.smooth(duration: 0.3)) {
+                    tabs.removeAll { $0.id == tabID }
+                }
+                provisionalTabID = nil
+            }
+        } else {
+            tabs[index].title = trimmed
+            if provisionalTabID == tabID {
+                provisionalTabID = nil
+            }
+        }
+
+        withAnimation(.smooth(duration: 0.3)) {
+            focusedTab = nil
+        }
+    }
+
+    private func createList(at tabID: UUID) {
+        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
+
+        let newTab = TabModel(title: "")
+        draftTitle = ""
+        provisionalTabID = newTab.id
+        withAnimation(.smooth(duration: 0.3)) {
+            tabs.insert(newTab, at: index)
+            focusedTab = newTab.id
+        }
+    }
+
+    private func removeTab(_ tabID: UUID) {
+        guard tabs.count > 1 else { return }
+
+        if provisionalTabID == tabID {
+            provisionalTabID = nil
+        }
+        withAnimation(.smooth(duration: 0.3)) {
+            tabs.removeAll { $0.id == tabID }
+        }
+    }
+}
+
+private struct TabTitleField: View {
+    let tabID: UUID
+    let title: String
+    @Binding var draftTitle: String
+    @FocusState.Binding var focusedTab: UUID?
+    var onBeginEditing: () -> Void
+    var onSubmit: () -> Void
+
+    private var isEditing: Bool {
+        focusedTab == tabID
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("Tab name", text: isEditing ? $draftTitle : .constant(title))
+                .textFieldStyle(.plain)
+                .focused($focusedTab, equals: tabID)
+                .submitLabel(.done)
+                .onSubmit(onSubmit)
+                .multilineTextAlignment(isEditing ? .leading : .center)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity)
+                .layoutPriority(1)
+                .allowsHitTesting(isEditing)
+
+            if isEditing && !draftTitle.isEmpty {
+                Button {
+                    draftTitle = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 20, height: 20)
+                }
+                .buttonStyle(.plain)
+                .fixedSize()
+            }
+        }
+        .font(.callout)
+        .fontWeight(.medium)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        .contentShape(.rect)
+        .onTapGesture {
+            guard !isEditing else { return }
+            onBeginEditing()
+        }
+    }
+}
+
+#Preview {
+    Demo2()
+}
+
+private extension ContainerValues {
+    @Entry var tabID: UUID?
+}
+
+struct CustomTabBar<Content: View, MenuContent: View>: View {
+    @ViewBuilder var tabs: Content
+    @ViewBuilder var menu: (UUID) -> MenuContent
+    var onProgressChange: (CGFloat) -> ()
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                Group(subviews: tabs) { subviews in
+                    ForEach(subviews.indices, id: \.self) { index in
+                        let subview = subviews[index]
+                        if let tabID = subview.containerValues.tabID {
+                            CustomTabItem {
+                                subview
+                            } menu: {
+                                menu(tabID)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .scrollTargetBehavior(.paging)
+        .scrollIndicators(.hidden)
+        .onScrollGeometryChange(for: CGFloat.self, of: {
+            let containerSize = $0.containerSize.width
+            guard containerSize > 0 else { return 0 }
+            let offset = $0.contentOffset.x + $0.contentInsets.leading
+            return offset / containerSize
+        }, action: { _, newValue in
+            onProgressChange(newValue)
+        })
+        .scrollClipDisabled()
+    }
+}
+
+fileprivate struct CustomTabItem<Content: View, MenuContent: View>: View {
+    @ViewBuilder var content: Content
+    @ViewBuilder var menu: MenuContent
+
+    var body: some View {
+        GeometryReader {
+            let rect = $0.frame(in: .scrollView(axis: .horizontal))
+            let metrics = TabTransitionMetrics(rect: rect)
+
+            content
+                .foregroundStyle(.primary)
+                .compositingGroup()
+                .blur(radius: metrics.contentOpacity * 10)
+                .opacity(1 - metrics.contentOpacity)
+                .frame(width: metrics.width, height: rect.height)
+                .glassEffect(.regular.tint(.white), in: .capsule)
+                .contentShape(.interaction, Capsule())
+                .contentShape(.contextMenuPreview, Capsule())
+                .contextMenu {
+                    menu
+                }
+                .opacity(1 - metrics.containerOpacity)
+                .offset(x: metrics.offset)
+        }
+        .containerRelativeFrame(.horizontal)
+        .frame(maxHeight: .infinity)
+    }
+}
+
+private struct TabTransitionMetrics {
+    let width: CGFloat
+    let contentOpacity: CGFloat
+    let containerOpacity: CGFloat
+    let offset: CGFloat
+
+    init(rect: CGRect) {
+        let rectWidth = max(rect.width, 1)
+        let minX = rect.minX
+        let visibleWidth = minX <= 0 ? rectWidth + minX : rectWidth - minX
+        let progress = 1 - (visibleWidth / rectWidth).clampedToUnit
+        let spacingCompression = -rectWidth / 4.5
+
+        width = max(visibleWidth + (progress * spacingCompression), 60)
+        contentOpacity = minX < 0
+            ? Self.fade(progress, after: 0.35)
+            : 1 - Self.fade(abs(progress - 1), after: 0.5)
+        containerOpacity = 1 - Self.fade(abs(progress - 1), after: 0.35)
+        offset = minX <= 0 ? -minX : rectWidth - minX - width
+    }
+
+    private static func fade(_ value: CGFloat, after threshold: CGFloat) -> CGFloat {
+        value > threshold ? ((value - threshold) / 0.1).clampedToUnit : 0
+    }
+}
+
+private extension BinaryFloatingPoint {
+    var clampedToUnit: Self {
+        max(min(self, 1), 0)
+    }
+}
