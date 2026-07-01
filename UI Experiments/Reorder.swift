@@ -14,7 +14,7 @@ struct NavTab: View {
     var body: some View {
         ConcentricRectangle(corners: .concentric(minimum: 16))
             .fill(color)
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(1.0 / 1.5, contentMode: .fit)
             .overlay(alignment: .topTrailing) {
                 Button(action: onDelete) {
                     Image(systemName: "xmark.circle.fill")
@@ -63,7 +63,6 @@ struct ReorderView: View {
                     }
                 } draggingPreview: { tab in
                     NavTab(color: tab.color, onDelete: {})
-                } onDraggingChange: { _, _, _ in
                 }
             }
         }
@@ -94,8 +93,10 @@ protocol SortableGridProtocol: Identifiable {}
 struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccessCollection>: View where Data.Element: SortableGridProtocol, Data: MutableCollection, Data: RangeReplaceableCollection {
 
     private let columnCount = 2
-    /// How close to an edge (in points) the drag must be to auto-scroll.
+    /// How close (pts) to an edge the drag must be to auto-scroll.
     private let edgeThreshold: CGFloat = 90
+    /// Duration of the lift/scale animation on pick-up and drop.
+    private let liftDuration: TimeInterval = 0.3
 
     /// I dont want this property to be dynamically updating, that's why @State added here!
     @State var isScrollable: Bool
@@ -103,7 +104,6 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
     @Binding var items: Data
     @ViewBuilder var content: (Data.Element) -> Content
     @ViewBuilder var draggingPreview: (Data.Element) -> DraggingPreview
-    var onDraggingChange: (_ location: CGPoint, _ offset: CGSize, _ isDragging: Bool) -> ()
     /// View Properties
     @State private var isDragging: Bool = false
     @State private var draggingItem: Data.Element?
@@ -115,7 +115,7 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
     @State private var positions: [Data.Element.ID: CGRect] = [:]
     /// Auto-scroll state
     @State private var scrollPosition = ScrollPosition(edge: .top)
-    @State private var scrollGeometry: ScrollGeometry?
+    @State private var contentOffsetY: CGFloat = 0
     /// Viewport frame measured in the SORTABLEGRID space, so its edges line up
     /// with the drag location we get from the gesture.
     @State private var viewportRect: CGRect = .zero
@@ -131,8 +131,8 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                     GridContent()
                 }
                 .scrollPosition($scrollPosition)
-                .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, newValue in
-                    scrollGeometry = newValue
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, newValue in
+                    contentOffsetY = newValue
                 }
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named("SORTABLEGRID"))
@@ -143,21 +143,15 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                 GridContent()
             }
         }
-        .overlay(alignment: .top) {
-            autoScrollZone(edge: .top)
-        }
-        .overlay(alignment: .bottom) {
-            autoScrollZone(edge: .bottom)
-        }
         .overlay(alignment: .topLeading) {
             if let draggingItem, let draggingStartRect {
                 draggingPreview(draggingItem)
                     .disabled(true)
                     .allowsHitTesting(false)
                     .frame(width: draggingStartRect.width, height: draggingStartRect.height)
-                    .animation(.snappy(duration: 0.3, extraBounce: 0)) { content in
+                    .animation(.snappy(duration: liftDuration, extraBounce: 0)) { content in
                         content
-                            .scaleEffect(isDragging ? config.previewScale : 1)
+                            .scaleEffect(isDragging ? 1.06 : 1)
                     }
                     .offset(x: draggingStartRect.minX, y: draggingStartRect.minY)
                     .offset(draggingOffset)
@@ -197,13 +191,11 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                             lastDragLocation = location
                             reorderData(location: location)
                             updateAutoScroll(location: location)
-                            onDraggingChange(location, offset, true)
                         }, onEnd: {
                             stopAutoScroll()
-                            onDraggingChange(.zero, .zero, false)
                             /// Helps to Update the position value when there is any pending!
                             DispatchQueue.main.async {
-                                withAnimation(.snappy(duration: 0.3, extraBounce: 0), completionCriteria: .logicallyComplete) {
+                                withAnimation(.snappy(duration: liftDuration, extraBounce: 0), completionCriteria: .logicallyComplete) {
                                     isDragging = false
                                     draggingOffset = .zero
                                     /// If there is a change in the dragging items location, then we updating the start location property to reflect the changes
@@ -221,25 +213,6 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
             }
         }
         .padding(config.spacing)
-    }
-
-    @ViewBuilder
-    private func autoScrollZone(edge: VerticalEdge) -> some View {
-        let isActive = autoScrollDirection == (edge == .top ? -1 : 1)
-        let color = isActive ? Color.accentColor : Color.accentColor.opacity(0.5)
-
-        LinearGradient(
-            colors: edge == .top
-                ? [color, .clear]
-                : [.clear, color],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(height: edgeThreshold)
-        .opacity(draggingItem != nil ? (isActive ? 0.55 : 0.2) : 0)
-        .animation(.easeOut(duration: 0.15), value: isActive)
-        .animation(.easeOut(duration: 0.15), value: draggingItem != nil)
-        .allowsHitTesting(false)
     }
 
     private func reorderData(location: CGPoint) {
@@ -287,7 +260,7 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
         autoScrollDirection = direction
         // Seed the running target from the current offset once; from here on we
         // advance it ourselves rather than reading back the (laggy) offset.
-        autoScrollTarget = scrollGeometry?.contentOffset.y ?? 0
+        autoScrollTarget = contentOffsetY
         scrollTimer?.invalidate()
         scrollTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
             autoScrollStep()
@@ -314,8 +287,6 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
 
 struct SortableGridConfig {
     var spacing: CGFloat = 10
-    var previewScale: CGFloat = 1.06
-    /// Add More Properties According To Your Needs!
 }
 
 fileprivate struct CustomLongPressGesture: UIGestureRecognizerRepresentable {
@@ -332,7 +303,9 @@ fileprivate struct CustomLongPressGesture: UIGestureRecognizerRepresentable {
         return gesture
     }
 
-    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {  }
+    func updateUIGestureRecognizer(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        recognizer.minimumPressDuration = duration
+    }
 
     func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
         let state = recognizer.state
