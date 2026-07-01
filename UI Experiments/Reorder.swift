@@ -86,13 +86,16 @@ struct ReorderView: View {
 }
 
 // MARK: - Sortable Grid
-// Based on a sortable grid by Balaji Venkatesh (28/01/26).
+// Based on a sortable grid by Balaji Venkatesh (28/01/26),
+// with manual edge auto-scroll added.
 
 protocol SortableGridProtocol: Identifiable {}
 
 struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccessCollection>: View where Data.Element: SortableGridProtocol, Data: MutableCollection, Data: RangeReplaceableCollection {
 
     private let columnCount = 2
+    /// How close to an edge (in points) the drag must be to auto-scroll.
+    private let edgeThreshold: CGFloat = 90
 
     /// I dont want this property to be dynamically updating, that's why @State added here!
     @State var isScrollable: Bool
@@ -110,6 +113,16 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
     /// Cell frames keyed by item id — kept out of the model so a removed
     /// row can't write back through a stale binding and crash.
     @State private var positions: [Data.Element.ID: CGRect] = [:]
+    /// Auto-scroll state
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var scrollGeometry: ScrollGeometry?
+    /// Viewport frame measured in the SORTABLEGRID space, so its edges line up
+    /// with the drag location we get from the gesture.
+    @State private var viewportRect: CGRect = .zero
+    @State private var autoScrollDirection: CGFloat = 0
+    @State private var autoScrollTarget: CGFloat = 0
+    @State private var lastDragLocation: CGPoint = .zero
+    @State private var scrollTimer: Timer?
 
     var body: some View {
         Group {
@@ -117,9 +130,24 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                 ScrollView(.vertical) {
                     GridContent()
                 }
+                .scrollPosition($scrollPosition)
+                .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, newValue in
+                    scrollGeometry = newValue
+                }
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named("SORTABLEGRID"))
+                } action: { newValue in
+                    viewportRect = newValue
+                }
             } else {
                 GridContent()
             }
+        }
+        .overlay(alignment: .top) {
+            autoScrollZone(edge: .top)
+        }
+        .overlay(alignment: .bottom) {
+            autoScrollZone(edge: .bottom)
         }
         .overlay(alignment: .topLeading) {
             if let draggingItem, let draggingStartRect {
@@ -166,9 +194,12 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                             }
 
                             draggingOffset = offset
+                            lastDragLocation = location
                             reorderData(location: location)
+                            updateAutoScroll(location: location)
                             onDraggingChange(location, offset, true)
                         }, onEnd: {
+                            stopAutoScroll()
                             onDraggingChange(.zero, .zero, false)
                             /// Helps to Update the position value when there is any pending!
                             DispatchQueue.main.async {
@@ -190,6 +221,25 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
             }
         }
         .padding(config.spacing)
+    }
+
+    @ViewBuilder
+    private func autoScrollZone(edge: VerticalEdge) -> some View {
+        let isActive = autoScrollDirection == (edge == .top ? -1 : 1)
+        let color = isActive ? Color.accentColor : Color.accentColor.opacity(0.5)
+
+        LinearGradient(
+            colors: edge == .top
+                ? [color, .clear]
+                : [.clear, color],
+            startPoint: .top,
+            endPoint: .bottom
+        )
+        .frame(height: edgeThreshold)
+        .opacity(draggingItem != nil ? (isActive ? 0.55 : 0.2) : 0)
+        .animation(.easeOut(duration: 0.15), value: isActive)
+        .animation(.easeOut(duration: 0.15), value: draggingItem != nil)
+        .allowsHitTesting(false)
     }
 
     private func reorderData(location: CGPoint) {
@@ -215,6 +265,50 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                 swapLock = false
             }
         }
+    }
+
+    // MARK: Auto-scroll
+
+    /// Decide whether the drag is close enough to an edge to auto-scroll.
+    private func updateAutoScroll(location: CGPoint) {
+        guard isScrollable, viewportRect.height > 0 else { return }
+
+        if location.y < viewportRect.minY + edgeThreshold {
+            startAutoScroll(direction: -1)
+        } else if location.y > viewportRect.maxY - edgeThreshold {
+            startAutoScroll(direction: 1)
+        } else {
+            stopAutoScroll()
+        }
+    }
+
+    private func startAutoScroll(direction: CGFloat) {
+        guard autoScrollDirection != direction else { return }
+        autoScrollDirection = direction
+        // Seed the running target from the current offset once; from here on we
+        // advance it ourselves rather than reading back the (laggy) offset.
+        autoScrollTarget = scrollGeometry?.contentOffset.y ?? 0
+        scrollTimer?.invalidate()
+        scrollTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { _ in
+            autoScrollStep()
+        }
+    }
+
+    private func stopAutoScroll() {
+        scrollTimer?.invalidate()
+        scrollTimer = nil
+        autoScrollDirection = 0
+    }
+
+    private func autoScrollStep() {
+        guard autoScrollDirection != 0 else { return }
+        let step: CGFloat = 12
+        // Advance our own target; the scroll view clamps to its real bounds.
+        autoScrollTarget = max(0, autoScrollTarget + autoScrollDirection * step)
+
+        scrollPosition.scrollTo(y: autoScrollTarget)
+        /// Keep reordering as content slides under a stationary finger.
+        reorderData(location: lastDragLocation)
     }
 }
 
