@@ -226,15 +226,14 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
 
             guard let destIndex, destIndex != sourceIndex else { return }
 
-            /// Swapping Items
+            /// Swapping Items — hold the lock until the animation finishes so we
+            /// never re-evaluate the destination against cells that are still
+            /// sliding into place (which caused the back-and-forth flicker).
             swapLock = true
             withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
                 let item = items.remove(at: sourceIndex)
                 items.insert(item, at: destIndex)
-            }
-
-            /// A Little Saftey
-            DispatchQueue.main.async {
+            } completion: {
                 swapLock = false
             }
         }
