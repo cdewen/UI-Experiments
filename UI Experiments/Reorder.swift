@@ -27,7 +27,7 @@ struct NavTab: View {
     }
 }
 
-struct ColorTab: SortableGridProtocol {
+struct ColorTab: Identifiable {
     let id = UUID()
     var color: Color
 }
@@ -51,11 +51,7 @@ struct ReorderView: View {
                     description: Text("Tabs you add will show up here.")
                 )
             } else {
-                SortableGridView(
-                    isScrollable: true,
-                    config: SortableGridConfig(spacing: 16),
-                    items: $tabs
-                ) { tab in
+                SortableGridView(items: $tabs) { tab in
                     NavTab(color: tab.color) {
                         withAnimation(.snappy(duration: 0.3)) {
                             tabs.removeAll { $0.id == tab.id }
@@ -88,27 +84,27 @@ struct ReorderView: View {
 // Based on a sortable grid by Balaji Venkatesh (28/01/26),
 // with manual edge auto-scroll added.
 
-protocol SortableGridProtocol: Identifiable {}
+struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccessCollection>: View where Data.Element: Identifiable, Data: MutableCollection, Data: RangeReplaceableCollection {
 
-struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccessCollection>: View where Data.Element: SortableGridProtocol, Data: MutableCollection, Data: RangeReplaceableCollection {
-
-    private let columnCount = 2
     /// How close (pts) to an edge the drag must be to auto-scroll.
     private let edgeThreshold: CGFloat = 90
     /// Duration of the lift/scale animation on pick-up and drop.
     private let liftDuration: TimeInterval = 0.3
 
-    /// I dont want this property to be dynamically updating, that's why @State added here!
-    @State var isScrollable: Bool
-    var config: SortableGridConfig
     @Binding var items: Data
     @ViewBuilder var content: (Data.Element) -> Content
     @ViewBuilder var draggingPreview: (Data.Element) -> DraggingPreview
+
+    /// The whole in-flight drag, or nil when nothing is being dragged.
+    private struct DragState {
+        var item: Data.Element
+        var startRect: CGRect
+        var offset: CGSize = .zero
+        var isLifted: Bool = false
+    }
+
     /// View Properties
-    @State private var isDragging: Bool = false
-    @State private var draggingItem: Data.Element?
-    @State private var draggingStartRect: CGRect?
-    @State private var draggingOffset: CGSize = .zero
+    @State private var drag: DragState?
     @State private var swapLock: Bool = false
     /// Cell frames keyed by item id — kept out of the model so a removed
     /// row can't write back through a stale binding and crash.
@@ -125,51 +121,45 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
     @State private var scrollTimer: Timer?
 
     var body: some View {
-        Group {
-            if isScrollable {
-                ScrollView(.vertical) {
-                    GridContent()
-                }
-                .scrollPosition($scrollPosition)
-                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, newValue in
-                    contentOffsetY = newValue
-                }
-                .onGeometryChange(for: CGRect.self) {
-                    $0.frame(in: .named("SORTABLEGRID"))
-                } action: { newValue in
-                    viewportRect = newValue
-                }
-            } else {
-                GridContent()
-            }
+        ScrollView(.vertical) {
+            GridContent()
+        }
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, newValue in
+            contentOffsetY = newValue
+        }
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .named("SORTABLEGRID"))
+        } action: { newValue in
+            viewportRect = newValue
         }
         .overlay(alignment: .topLeading) {
-            if let draggingItem, let draggingStartRect {
-                draggingPreview(draggingItem)
+            if let drag {
+                draggingPreview(drag.item)
                     .disabled(true)
                     .allowsHitTesting(false)
-                    .frame(width: draggingStartRect.width, height: draggingStartRect.height)
+                    .frame(width: drag.startRect.width, height: drag.startRect.height)
                     .animation(.snappy(duration: liftDuration, extraBounce: 0)) { content in
                         content
-                            .scaleEffect(isDragging ? 1.06 : 1)
+                            .scaleEffect(drag.isLifted ? 1.06 : 1)
                     }
-                    .offset(x: draggingStartRect.minX, y: draggingStartRect.minY)
-                    .offset(draggingOffset)
+                    .offset(x: drag.startRect.minX, y: drag.startRect.minY)
+                    .offset(drag.offset)
             }
         }
         /// Disabling Interaction while there is an active dragging item
-        .allowsHitTesting(draggingItem == nil)
+        .allowsHitTesting(drag == nil)
         .coordinateSpace(.named("SORTABLEGRID"))
     }
 
     @ViewBuilder
     private func GridContent() -> some View {
-        let columns: [GridItem] = Array(repeating: GridItem(spacing: config.spacing), count: columnCount)
+        let columns: [GridItem] = Array(repeating: GridItem(spacing: 16), count: 2)
 
-        LazyVGrid(columns: columns, spacing: config.spacing) {
+        LazyVGrid(columns: columns, spacing: 16) {
             ForEach(items) { item in
                 content(item)
-                    .opacity(draggingItem?.id == item.id ? 0 : 1)
+                    .opacity(drag?.item.id == item.id ? 0 : 1)
                     /// Optional!
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onGeometryChange(for: CGRect.self) {
@@ -179,15 +169,14 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                     }
                     .gesture(
                         CustomLongPressGesture(onChanged: { location, offset in
-                            if draggingItem == nil {
-                                draggingItem = item
-                                draggingStartRect = positions[item.id]
+                            if drag == nil, let rect = positions[item.id] {
+                                drag = DragState(item: item, startRect: rect)
                                 DispatchQueue.main.async {
-                                    isDragging = true
+                                    drag?.isLifted = true
                                 }
                             }
 
-                            draggingOffset = offset
+                            drag?.offset = offset
                             lastDragLocation = location
                             reorderData(location: location)
                             updateAutoScroll(location: location)
@@ -196,15 +185,14 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                             /// Helps to Update the position value when there is any pending!
                             DispatchQueue.main.async {
                                 withAnimation(.snappy(duration: liftDuration, extraBounce: 0), completionCriteria: .logicallyComplete) {
-                                    isDragging = false
-                                    draggingOffset = .zero
-                                    /// If there is a change in the dragging items location, then we updating the start location property to reflect the changes
-                                    if let draggingItem {
-                                        draggingStartRect = positions[draggingItem.id]
+                                    drag?.isLifted = false
+                                    drag?.offset = .zero
+                                    /// Re-anchor to the dragged item's (possibly moved) slot so it settles into place.
+                                    if let id = drag?.item.id, let rect = positions[id] {
+                                        drag?.startRect = rect
                                     }
                                 } completion: {
-                                    draggingItem = nil
-                                    draggingStartRect = nil
+                                    drag = nil
                                 }
                             }
                         })
@@ -212,30 +200,25 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
             }
         }
-        .padding(config.spacing)
+        .padding(16)
     }
 
     private func reorderData(location: CGPoint) {
-        /// Finding Source Index
-        if let draggingItem,
-           let sourceIndex = items.firstIndex(where: { $0.id == draggingItem.id }), !swapLock {
-            /// Finding Destination Index
-            let destIndex = items.firstIndex(where: {
-                positions[$0.id]?.contains(location) ?? false
-            })
+        guard let drag, !swapLock,
+              let sourceIndex = items.firstIndex(where: { $0.id == drag.item.id }),
+              let destIndex = items.firstIndex(where: { positions[$0.id]?.contains(location) ?? false }),
+              destIndex != sourceIndex
+        else { return }
 
-            guard let destIndex, destIndex != sourceIndex else { return }
-
-            /// Swapping Items — hold the lock until the animation finishes so we
-            /// never re-evaluate the destination against cells that are still
-            /// sliding into place (which caused the back-and-forth flicker).
-            swapLock = true
-            withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
-                let item = items.remove(at: sourceIndex)
-                items.insert(item, at: destIndex)
-            } completion: {
-                swapLock = false
-            }
+        /// Swapping Items — hold the lock until the animation finishes so we
+        /// never re-evaluate the destination against cells that are still
+        /// sliding into place (which caused the back-and-forth flicker).
+        swapLock = true
+        withAnimation(.snappy(duration: 0.25, extraBounce: 0)) {
+            let item = items.remove(at: sourceIndex)
+            items.insert(item, at: destIndex)
+        } completion: {
+            swapLock = false
         }
     }
 
@@ -243,7 +226,7 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
 
     /// Decide whether the drag is close enough to an edge to auto-scroll.
     private func updateAutoScroll(location: CGPoint) {
-        guard isScrollable, viewportRect.height > 0 else { return }
+        guard viewportRect.height > 0 else { return }
 
         if location.y < viewportRect.minY + edgeThreshold {
             startAutoScroll(direction: -1)
@@ -282,10 +265,6 @@ struct SortableGridView<Content: View, DraggingPreview: View, Data: RandomAccess
         /// Keep reordering as content slides under a stationary finger.
         reorderData(location: lastDragLocation)
     }
-}
-
-struct SortableGridConfig {
-    var spacing: CGFloat = 10
 }
 
 fileprivate struct CustomLongPressGesture: UIGestureRecognizerRepresentable {
