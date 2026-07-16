@@ -13,7 +13,7 @@ struct TabModel: Identifiable {
 
 struct Demo2: View {
     private static let pagerSpacing: CGFloat = 15
-    private static let barHeight: CGFloat = 45
+    private static let barHeight: CGFloat = 48
     var onClose: () -> Void = {}
 
     @State private var pagerPosition: ScrollPosition = .init()
@@ -52,6 +52,7 @@ struct Demo2: View {
             .background(.tertiary)
             .toolbarBackground(.hidden, for: .navigationBar)
         }
+        .fontDesign(.rounded)
     }
 
     private func customBottomBar() -> some View {
@@ -194,7 +195,7 @@ private struct ConcentricPage<Content: View>: View {
     var body: some View {
         ZStack {
             ConcentricRectangle(corners: .concentric, isUniform: true)
-                .fill(.white)
+                .fill(Color(red: 241 / 255, green: 241 / 255, blue: 241 / 255))
                 .ignoresSafeArea()
 
             content
@@ -263,6 +264,8 @@ private extension ContainerValues {
 }
 
 struct CustomTabBar<Content: View, MenuContent: View>: View {
+    private let containerPadding: CGFloat = 4
+
     @ViewBuilder var tabs: Content
     @ViewBuilder var menu: (UUID) -> MenuContent
     var onProgressChange: (CGFloat) -> ()
@@ -271,14 +274,13 @@ struct CustomTabBar<Content: View, MenuContent: View>: View {
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 Group(subviews: tabs) { subviews in
-                    ForEach(subviews.indices, id: \.self) { index in
+                    ForEach(subviews.startIndex..<subviews.endIndex, id: \.self) { index in
                         let subview = subviews[index]
                         if let tabID = subview.containerValues.tabID {
-                            CustomTabItem {
-                                subview
-                            } menu: {
-                                menu(tabID)
-                            }
+                            CustomTabItem(
+                                content: { subview },
+                                menu: { menu(tabID) }
+                            )
                         }
                     }
                 }
@@ -295,7 +297,13 @@ struct CustomTabBar<Content: View, MenuContent: View>: View {
         }, action: { _, newValue in
             onProgressChange(newValue)
         })
-        .scrollClipDisabled()
+        // The inset changes the scroll view's viewport, which is also the paging
+        // width used by both the transition geometry and progress calculation.
+        .padding(containerPadding)
+        .glassEffect(
+            .clear.tint(Color(red: 193 / 255, green: 193 / 255, blue: 193 / 255, opacity: 0.66)),
+            in: .capsule
+        )
     }
 }
 
@@ -309,7 +317,7 @@ fileprivate struct CustomTabItem<Content: View, MenuContent: View>: View {
             let metrics = TabTransitionMetrics(rect: rect)
 
             content
-                .foregroundStyle(.primary)
+                .foregroundStyle(.black)
                 .compositingGroup()
                 .blur(radius: metrics.contentOpacity * 10)
                 .opacity(1 - metrics.contentOpacity)
@@ -341,7 +349,8 @@ private struct TabTransitionMetrics {
         let progress = 1 - (visibleWidth / rectWidth).clampedToUnit
         let spacingCompression = -rectWidth / 4.5
 
-        width = max(visibleWidth + (progress * spacingCompression), 60)
+        // Keep a transitioning pill inside a narrow, padded tab-bar viewport.
+        width = max(visibleWidth + (progress * spacingCompression), min(rectWidth, 60))
         contentOpacity = minX < 0
             ? Self.fade(progress, after: 0.35)
             : 1 - Self.fade(abs(progress - 1), after: 0.5)
