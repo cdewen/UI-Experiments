@@ -14,6 +14,7 @@ struct TabModel: Identifiable {
 struct Demo2: View {
     private static let pagerSpacing: CGFloat = 15
     private static let barHeight: CGFloat = 45
+    var onClose: () -> Void = {}
 
     @State private var pagerPosition: ScrollPosition = .init()
     @State private var pagerContainerSize: CGSize = .zero
@@ -25,36 +26,32 @@ struct Demo2: View {
     @FocusState private var focusedTab: UUID?
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: Self.pagerSpacing) {
-                ForEach(tabs) { tab in
-                    ConcentricRectangle(corners: .concentric, isUniform: true)
-                        .foregroundStyle(.green)
-                        .overlay(alignment: .top) {
-                            Text(tab.title)
-                                .font(.largeTitle)
-                                .fontWeight(.bold)
-                                .padding(.top, 60)
-                                .foregroundStyle(.primary)
+        NavigationStack {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: Self.pagerSpacing) {
+                    ForEach(tabs) { tab in
+                        ConcentricPage {
+                            TabPage(tab: tab)
                         }
                         .containerRelativeFrame(.horizontal)
-                        .ignoresSafeArea()
+                    }
                 }
             }
+            /// WE DONT NEED SCROLL AS THE SCROLL CAN BE DONE BY CUSTOM TAB BAR
+            .scrollDisabled(true)
+            .scrollIndicators(.hidden)
+            .scrollPosition($pagerPosition)
+            .onScrollGeometryChange(for: CGSize.self) {
+                $0.containerSize
+            } action: { _, newValue in
+                pagerContainerSize = newValue
+            }
+            .overlay(alignment: .bottom) {
+                customBottomBar()
+            }
+            .background(.tertiary)
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
-        /// WE DONT NEED SCROLL AS THE SCROLL CAN BE DONE BY CUSTOM TAB BAR
-        .scrollDisabled(true)
-        .scrollIndicators(.hidden)
-        .scrollPosition($pagerPosition)
-        .onScrollGeometryChange(for: CGSize.self) {
-            $0.containerSize
-        } action: { _, newValue in
-            pagerContainerSize = newValue
-        }
-        .overlay(alignment: .bottom) {
-            customBottomBar()
-        }
-        .background(.fill.tertiary)
     }
 
     private func customBottomBar() -> some View {
@@ -99,7 +96,7 @@ struct Demo2: View {
             }
 
             Button {
-
+                onClose()
             } label: {
                 Image(systemName: "plus")
                     .font(.title3)
@@ -169,6 +166,39 @@ struct Demo2: View {
         }
         withAnimation(.smooth(duration: 0.3)) {
             tabs.removeAll { $0.id == tabID }
+        }
+    }
+}
+
+private struct TabPage: View {
+    let tab: TabModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(tab.title)
+                .font(.largeTitle)
+                .fontWeight(.bold)
+                .foregroundStyle(.primary)
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+    }
+}
+
+private struct ConcentricPage<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ZStack {
+            ConcentricRectangle(corners: .concentric, isUniform: true)
+                .fill(.white)
+                .ignoresSafeArea()
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }
