@@ -57,7 +57,7 @@ struct Demo2: View {
 
     private func customBottomBar() -> some View {
         HStack(spacing: 10) {
-            CustomTabBar {
+            CustomTabBar(tabIDs: tabs.map(\.id)) {
                 ForEach($tabs) { $tab in
                     TabTitleField(
                         tabID: tab.id,
@@ -70,27 +70,27 @@ struct Demo2: View {
                     .containerValue(\.tabID, tab.id)
                 }
             } menu: { tabID in
-                Button {
-                    beginEditing(tabID: tabID)
-                } label: {
-                    Label("Rename", systemImage: "pencil")
-                }
-
-                Button {
-                    createList(at: tabID)
-                } label: {
-                    Label("New List", systemImage: "plus")
-                }
-
-                if tabs.count > 1 {
-                    Divider()
-
-                    Button(role: .destructive) {
-                        removeTab(tabID)
+                    Button {
+                        beginEditing(tabID: tabID)
                     } label: {
-                        Label("Delete List", systemImage: "trash")
+                        Label("Rename", systemImage: "pencil")
                     }
-                }
+
+                    Button {
+                        createList(at: tabID)
+                    } label: {
+                        Label("New List", systemImage: "plus")
+                    }
+
+                    if tabs.count > 1 {
+                        Divider()
+
+                        Button(role: .destructive) {
+                            removeTab(tabID)
+                        } label: {
+                            Label("Delete List", systemImage: "trash")
+                        }
+                    }
             } onProgressChange: { progress in
                 let newPagerPos = (pagerContainerSize.width + Self.pagerSpacing) * progress
                 pagerPosition.scrollTo(x: newPagerPos)
@@ -248,10 +248,6 @@ private struct TabTitleField: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .contentShape(.rect)
-        .onTapGesture {
-            guard !isEditing else { return }
-            onBeginEditing()
-        }
     }
 }
 
@@ -265,10 +261,12 @@ private extension ContainerValues {
 
 struct CustomTabBar<Content: View, MenuContent: View>: View {
     private let containerPadding: CGFloat = 4
+    var tabIDs: [UUID]
 
     @ViewBuilder var tabs: Content
     @ViewBuilder var menu: (UUID) -> MenuContent
     var onProgressChange: (CGFloat) -> ()
+    @State private var activeTabIndex = 0
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -276,11 +274,8 @@ struct CustomTabBar<Content: View, MenuContent: View>: View {
                 Group(subviews: tabs) { subviews in
                     ForEach(subviews.startIndex..<subviews.endIndex, id: \.self) { index in
                         let subview = subviews[index]
-                        if let tabID = subview.containerValues.tabID {
-                            CustomTabItem(
-                                content: { subview },
-                                menu: { menu(tabID) }
-                            )
+                        if subview.containerValues.tabID != nil {
+                            CustomTabItem(content: { subview })
                         }
                     }
                 }
@@ -295,6 +290,8 @@ struct CustomTabBar<Content: View, MenuContent: View>: View {
             let offset = $0.contentOffset.x + $0.contentInsets.leading
             return offset / containerSize
         }, action: { _, newValue in
+            guard !tabIDs.isEmpty else { return }
+            activeTabIndex = min(max(Int(newValue.rounded()), 0), tabIDs.count - 1)
             onProgressChange(newValue)
         })
         // The inset changes the scroll view's viewport, which is also the paging
@@ -304,12 +301,18 @@ struct CustomTabBar<Content: View, MenuContent: View>: View {
             .clear.tint(Color(red: 193 / 255, green: 193 / 255, blue: 193 / 255, opacity: 0.66)),
             in: .capsule
         )
+        .contentShape(.interaction, Capsule())
+        .contentShape(.contextMenuPreview, Capsule())
+        .contextMenu {
+            if activeTabIndex < tabIDs.count {
+                menu(tabIDs[activeTabIndex])
+            }
+        }
     }
 }
 
-fileprivate struct CustomTabItem<Content: View, MenuContent: View>: View {
+fileprivate struct CustomTabItem<Content: View>: View {
     @ViewBuilder var content: Content
-    @ViewBuilder var menu: MenuContent
 
     var body: some View {
         GeometryReader {
@@ -324,10 +327,6 @@ fileprivate struct CustomTabItem<Content: View, MenuContent: View>: View {
                 .frame(width: metrics.width, height: rect.height)
                 .glassEffect(.regular.tint(.white), in: .capsule)
                 .contentShape(.interaction, Capsule())
-                .contentShape(.contextMenuPreview, Capsule())
-                .contextMenu {
-                    menu
-                }
                 .opacity(1 - metrics.containerOpacity)
                 .offset(x: metrics.offset)
         }
