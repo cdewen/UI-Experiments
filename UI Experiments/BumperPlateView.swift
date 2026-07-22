@@ -1,0 +1,660 @@
+//
+//  BumperPlateView.swift
+//  UI Experiments
+//
+
+import RealityKit
+import SwiftUI
+import UIKit
+import simd
+import Foundation
+
+private enum Ease {
+    static func out(_ t: Float, power: Float) -> Float {
+        1 - pow(max(0, 1 - t), power)
+    }
+
+    static func inOutSine(_ t: Float) -> Float {
+        -(cos(.pi * t) - 1) / 2
+    }
+}
+
+/// An asset-free, procedural RealityKit display of a standard Olympic bumper plate.
+struct BumperPlateView: View {
+    @State private var scene = BumperPlateScene()
+    @State private var scale: Float = 0.5
+    @State private var magnifyStartScale: Float = 0.5
+    @State private var isMagnifying = false
+    private let baseColor = Color(red: 0.02, green: 0.23, blue: 0.72)
+    private let bumperDarkening = 0.18
+    private let finalXTiltDegrees = 20.0
+
+    var body: some View {
+        RealityView { content in
+            content.add(scene.root)
+            scene.apply(
+                scale: scale,
+                baseColor: UIColor(baseColor),
+                bumperDarkening: Float(bumperDarkening)
+            )
+            scene.playReturnAnimation(
+                from: animationStart,
+                travelDuration: 0.75,
+                landingDuration: 0.65,
+                finalXTilt: Float(finalXTiltDegrees * .pi / 180)
+            )
+        } update: { _ in
+            scene.apply(
+                scale: scale,
+                baseColor: UIColor(baseColor),
+                bumperDarkening: Float(bumperDarkening)
+            )
+        }
+        .background(Color(uiColor: .systemGray6))
+        .accessibilityLabel("Interactive blue Olympic bumper plate")
+        .simultaneousGesture(magnifyGesture)
+        .overlay(alignment: .bottomTrailing) {
+            VStack(spacing: 10) {
+                Button {
+                    scene.playReturnAnimation(
+                        from: animationStart,
+                        travelDuration: 0.75,
+                        landingDuration: 0.65,
+                        finalXTilt: Float(finalXTiltDegrees * .pi / 180)
+                    )
+                } label: {
+                    Label("Play return animation", systemImage: "play.fill")
+                        .labelStyle(.iconOnly)
+                        .padding(12)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Play wheel return animation")
+
+                Button {
+                    scene.showAnimationStart(from: animationStart)
+                } label: {
+                    Label("Reset to animation start", systemImage: "arrow.counterclockwise")
+                        .labelStyle(.iconOnly)
+                        .padding(12)
+                }
+                .buttonStyle(.glass)
+                .accessibilityLabel("Reset to animation start")
+            }
+            .padding()
+        }
+    }
+
+    private var magnifyGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                if !isMagnifying {
+                    magnifyStartScale = scale
+                    isMagnifying = true
+                }
+
+                scale = min(max(magnifyStartScale * Float(value.magnification), 0.7), 1.5)
+            }
+            .onEnded { _ in
+                isMagnifying = false
+            }
+    }
+
+    private var animationStart: BumperPlateScene.AnimationStart {
+        .init(
+            position: [0.41, 0.22, -0.90],
+            yaw: 55 * .pi / 180
+        )
+    }
+
+}
+
+@MainActor
+private final class BumperPlateScene {
+    struct AnimationStart {
+        let position: SIMD3<Float>
+        let yaw: Float
+    }
+
+    let root = Entity()
+    private let animationLayer = Entity()
+    private let plate = Entity()
+    private let wheelSpinner = Entity()
+    private let keyLight = DirectionalLight()
+    private let rubberBody: ModelEntity
+    private let innerBumper: ModelEntity
+    private let outerBumper: ModelEntity
+    private let outerWrap: ModelEntity
+    private let textAnchor = Entity()
+    private var raisedLabels: [ModelEntity] = []
+    private var spinTask: Task<Void, Never>?
+
+    init() {
+        let model = BumperPlateModel.make()
+        rubberBody = model.rubberBody
+        innerBumper = model.innerBumper
+        outerBumper = model.outerBumper
+        outerWrap = model.outerWrap
+        root.addChild(animationLayer)
+        animationLayer.addChild(plate)
+        plate.addChild(wheelSpinner)
+        wheelSpinner.addChild(model.root)
+        wheelSpinner.addChild(textAnchor)
+        raisedLabels = makeRaisedLabels(
+            material: BumperPlateModel.markingMaterial,
+            size: 1.16,
+            weight: .black
+        )
+        raisedLabels.forEach { textAnchor.addChild($0) }
+
+        var key = DirectionalLightComponent()
+        key.color = .white
+        key.intensity = 7_500
+        keyLight.light = key
+        configureKeyShadow(orthographicScale: 0.65)
+        keyLight.look(at: .zero, from: [0.35, 0.55, 0.4], relativeTo: nil)
+        root.addChild(keyLight)
+
+        // A restrained opposing light reveals the far shoulders of both raised rings.
+        // It is intentionally much weaker than the key, so the top-right shadow direction remains clear.
+        let revealLight = Entity()
+        var reveal = DirectionalLightComponent()
+        reveal.color = UIColor(red: 0.74, green: 0.84, blue: 1, alpha: 1)
+        reveal.intensity = 1_200
+        revealLight.components.set(reveal)
+        revealLight.look(at: .zero, from: [-0.4, 0.34, -0.42], relativeTo: nil)
+        root.addChild(revealLight)
+
+        let camera = Entity()
+        camera.components.set(PerspectiveCameraComponent())
+        camera.look(at: [0, 0, 0], from: [0, 0, 0.64], relativeTo: nil)
+        root.addChild(camera)
+    }
+
+    func apply(
+        scale: Float,
+        baseColor: UIColor,
+        bumperDarkening: Float
+    ) {
+        // The neutral control pose is an upright plate facing the viewer.
+        let faceForward = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+        plate.orientation = faceForward
+        plate.scale = SIMD3(repeating: scale)
+
+        rubberBody.model?.materials = [BumperPlateModel.rubberMaterial(baseColor: baseColor)]
+        let bumperMaterial = BumperPlateModel.bumperMaterial(baseColor: baseColor, darkening: bumperDarkening)
+        innerBumper.model?.materials = [bumperMaterial]
+        outerBumper.model?.materials = [bumperMaterial]
+        outerWrap.model?.materials = [bumperMaterial]
+        raisedLabels.forEach { $0.model?.materials = [BumperPlateModel.markingMaterial] }
+    }
+
+    func showAnimationStart(from start: AnimationStart) {
+        spinTask?.cancel()
+        animationLayer.stopAllAnimations()
+        animationLayer.transform = Transform(
+            scale: SIMD3(repeating: 1),
+            rotation: simd_quatf(angle: start.yaw, axis: [0, 1, 0]),
+            translation: start.position
+        )
+        wheelSpinner.orientation = simd_quatf(
+            angle: -presetRoll(for: start.position),
+            axis: [0, 1, 0]
+        )
+        focusKeyShadow(on: start.position)
+    }
+
+    func playReturnAnimation(
+        from start: AnimationStart,
+        travelDuration: Double,
+        landingDuration: Double,
+        finalXTilt: Float
+    ) {
+        spinTask?.cancel()
+        animationLayer.stopAllAnimations()
+        configureKeyShadow(orthographicScale: 0.65)
+
+        let rollExaggeration: Float = 2.0
+        let travelEasePower: Float = 2.0
+        let rollEasePower: Float = 1.5
+        let startPosition = start.position
+        let startYaw = start.yaw
+        let handoffYaw: Float = 50 * .pi / 180
+        let finalYaw: Float = -.pi
+        let presetRoll = presetRoll(for: startPosition, exaggeration: rollExaggeration)
+
+        animationLayer.transform = Transform(
+            scale: SIMD3(repeating: 1),
+            rotation: simd_quatf(angle: startYaw, axis: [0, 1, 0]),
+            translation: startPosition
+        )
+        focusKeyShadow(on: animationLayer.position)
+        wheelSpinner.orientation = simd_quatf(angle: -presetRoll, axis: [0, 1, 0])
+
+        spinTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let began = Date()
+
+            while !Task.isCancelled {
+                let elapsed = Date().timeIntervalSince(began)
+
+                if elapsed < travelDuration {
+                    let t = Float(elapsed / travelDuration)
+                    let move = Ease.out(t, power: travelEasePower)
+                    self.animationLayer.position = startPosition * (1 - move)
+
+                    let yaw = startYaw + (handoffYaw - startYaw) * move
+                    self.animationLayer.orientation = simd_quatf(angle: yaw, axis: [0, 1, 0])
+
+                    let roll = Ease.out(t, power: rollEasePower)
+                    self.focusKeyShadow(on: self.animationLayer.position)
+                    self.wheelSpinner.orientation = simd_quatf(
+                        angle: -(1 - roll) * presetRoll,
+                        axis: [0, 1, 0]
+                    )
+
+                } else if elapsed < travelDuration + landingDuration {
+                    let t = Float((elapsed - travelDuration) / landingDuration)
+                    let turn = Ease.inOutSine(t)
+                    let yaw = handoffYaw + (finalYaw - handoffYaw) * turn
+                    let xTilt = simd_quatf(angle: finalXTilt * turn, axis: [1, 0, 0])
+
+                    self.wheelSpinner.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+                    self.animationLayer.orientation = xTilt * simd_quatf(angle: yaw, axis: [0, 1, 0])
+                    self.animationLayer.position = .zero
+                    self.focusKeyShadow(on: .zero)
+
+                } else {
+                    break
+                }
+
+                try? await Task.sleep(nanoseconds: 8_000_000)
+            }
+
+            guard !Task.isCancelled else { return }
+            self.animationLayer.position = .zero
+            self.animationLayer.orientation = simd_quatf(angle: finalXTilt, axis: [1, 0, 0])
+                * simd_quatf(angle: finalYaw, axis: [0, 1, 0])
+            self.wheelSpinner.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+            self.configureKeyShadow(orthographicScale: 0.65)
+            self.focusKeyShadow(on: .zero)
+        }
+    }
+
+    private func focusKeyShadow(on target: SIMD3<Float>) {
+        keyLight.look(
+            at: target,
+            from: target + SIMD3<Float>(0.35, 0.55, 0.4),
+            relativeTo: nil
+        )
+    }
+
+    private func presetRoll(for startPosition: SIMD3<Float>, exaggeration: Float = 2) -> Float {
+        let plateRadius: Float = 0.225
+        // Z is depth, not ground distance. Only the screen-plane diagonal contributes to roll.
+        let travelDistance = simd_length(SIMD2(startPosition.x, startPosition.y))
+        return exaggeration * travelDistance / plateRadius
+    }
+
+
+    private func configureKeyShadow(orthographicScale: Float) {
+        var shadow = DirectionalLightComponent.Shadow()
+        shadow.shadowProjection = .fixed(
+            zNear: 0.01,
+            zFar: 2,
+            orthographicScale: orthographicScale
+        )
+        shadow.depthBias = 0.25
+        keyLight.shadow = shadow
+    }
+
+    private func makeRaisedLabels(
+        material: PhysicallyBasedMaterial,
+        size: Float,
+        weight: UIFont.Weight
+    ) -> [ModelEntity] {
+        func roundedFont(_ pointSize: CGFloat) -> UIFont {
+            let base = UIFont.systemFont(ofSize: pointSize, weight: weight)
+            guard let descriptor = base.fontDescriptor.withDesign(.rounded) else { return base }
+            return UIFont(descriptor: descriptor, size: pointSize)
+        }
+
+        let weightMesh = MeshResource.generateText(
+            "45",
+            extrusionDepth: 0.0025,
+            font: roundedFont(0.032 * CGFloat(size))
+        )
+        let unitMesh = MeshResource.generateText(
+            "LB",
+            extrusionDepth: 0.0025,
+            font: roundedFont(0.014 * CGFloat(size))
+        )
+        let faceUp = simd_quatf(angle: -.pi / 2, axis: [1, 0, 0])
+        // Turn within the plate face: upside down, without turning the glyphs sideways.
+        let upsideDown = faceUp * simd_quatf(angle: .pi, axis: [0, 0, 1])
+        let faceDown = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+        let rearUpsideDown = faceDown * simd_quatf(angle: .pi, axis: [0, 0, 1])
+        // The flat band runs from the 92 mm inner lip to the 178 mm outer lip.
+        let sideLabelCenter: Float = (0.092 + 0.178) / 2
+
+        func label(mesh: MeshResource, rotation: simd_quatf, target: SIMD3<Float>) -> ModelEntity {
+            let label = ModelEntity(mesh: mesh, materials: [material])
+            label.orientation = rotation
+            label.position = target - rotation.act(mesh.bounds.center)
+            return label
+        }
+
+        return [
+            label(mesh: weightMesh, rotation: faceUp, target: [-sideLabelCenter, 0.0126, -0.014]),
+            label(mesh: unitMesh, rotation: faceUp, target: [-sideLabelCenter, 0.0126, 0.018]),
+            label(mesh: weightMesh, rotation: upsideDown, target: [sideLabelCenter, 0.0126, 0.014]),
+            label(mesh: unitMesh, rotation: upsideDown, target: [sideLabelCenter, 0.0126, -0.018]),
+            label(mesh: weightMesh, rotation: faceDown, target: [-sideLabelCenter, -0.0126, 0.014]),
+            label(mesh: unitMesh, rotation: faceDown, target: [-sideLabelCenter, -0.0126, -0.018]),
+            label(mesh: weightMesh, rotation: rearUpsideDown, target: [sideLabelCenter, -0.0126, -0.014]),
+            label(mesh: unitMesh, rotation: rearUpsideDown, target: [sideLabelCenter, -0.0126, 0.018])
+        ]
+    }
+}
+
+private enum BumperPlateModel {
+    struct Entities {
+        let root: Entity
+        let rubberBody: ModelEntity
+        let innerBumper: ModelEntity
+        let outerBumper: ModelEntity
+        let outerWrap: ModelEntity
+    }
+
+    static let defaultBaseColor = UIColor(red: 0.02, green: 0.23, blue: 0.72, alpha: 1)
+
+    // All dimensions are meters, derived from a 450 mm, 20 kg Olympic plate.
+    static func make() -> Entities {
+        let plate = Entity()
+
+        let body = ring(
+            name: "Blue rubber body",
+            innerRadius: 0.040,
+            outerRadius: 0.224,
+            thickness: 0.025,
+            material: rubberMaterial(baseColor: defaultBaseColor)
+        )
+        plate.addChild(body)
+        plate.addChild(ring(
+            name: "Steel center sleeve",
+            innerRadius: 0.0252,
+            outerRadius: 0.040,
+            thickness: 0.026,
+            material: steelMaterial
+        ))
+        let innerBumper = ring(
+            name: "Inner raised rubber lip",
+            innerRadius: 0.040,
+            outerRadius: 0.092,
+            thickness: 0.045,
+            material: bumperMaterial(baseColor: defaultBaseColor, darkening: 0.42)
+        )
+        plate.addChild(innerBumper)
+        let outerBumper = outerRim(
+            name: "Outer raised rubber lip",
+            innerRadius: 0.178,
+            outerRadius: 0.225,
+            bodyThickness: 0.025,
+            lipThickness: 0.045,
+            material: bumperMaterial(baseColor: defaultBaseColor, darkening: 0.42)
+        )
+        plate.addChild(outerBumper)
+        let outerWrap = ring(
+            name: "Dark rubber outer wrap",
+            innerRadius: 0.224,
+            outerRadius: 0.225,
+            thickness: 0.025,
+            material: bumperMaterial(baseColor: defaultBaseColor, darkening: 0.42)
+        )
+        plate.addChild(outerWrap)
+
+        return Entities(
+            root: plate,
+            rubberBody: body,
+            innerBumper: innerBumper,
+            outerBumper: outerBumper,
+            outerWrap: outerWrap
+        )
+    }
+
+    static func rubberMaterial(baseColor: UIColor) -> PhysicallyBasedMaterial {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: baseColor)
+        material.metallic = .init(floatLiteral: 0)
+        material.roughness = .init(floatLiteral: 0.96)
+        return material
+    }
+
+    private static let steelMaterial: PhysicallyBasedMaterial = {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: UIColor(white: 0.72, alpha: 1))
+        material.metallic = .init(floatLiteral: 0.95)
+        material.roughness = .init(floatLiteral: 0.28)
+        return material
+    }()
+
+    static let markingMaterial: PhysicallyBasedMaterial = {
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: UIColor(white: 1, alpha: 1))
+        material.metallic = .init(floatLiteral: 0.15)
+        material.roughness = .init(floatLiteral: 0.65)
+        return material
+    }()
+
+    static func bumperMaterial(baseColor: UIColor, darkening: Float) -> PhysicallyBasedMaterial {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        baseColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        let multiplier = 1 - CGFloat(min(max(darkening, 0), 0.8))
+        var material = PhysicallyBasedMaterial()
+        material.baseColor = .init(tint: UIColor(
+            red: red * multiplier,
+            green: green * multiplier,
+            blue: blue * multiplier,
+            alpha: alpha
+        ))
+        material.metallic = .init(floatLiteral: 0)
+        material.roughness = .init(floatLiteral: 0.94)
+        return material
+    }
+
+    private static func ring(
+        name: String,
+        innerRadius: Float,
+        outerRadius: Float,
+        thickness: Float,
+        material: PhysicallyBasedMaterial
+    ) -> ModelEntity {
+        let mesh = AnnularPrismMesh.make(
+            name: name,
+            innerRadius: innerRadius,
+            outerRadius: outerRadius,
+            thickness: thickness,
+            segments: 128
+        )
+        return ModelEntity(mesh: mesh, materials: [material])
+    }
+
+    /// The rim reaches the plate's outside edge without duplicating the body wall.
+    private static func outerRim(
+        name: String,
+        innerRadius: Float,
+        outerRadius: Float,
+        bodyThickness: Float,
+        lipThickness: Float,
+        material: PhysicallyBasedMaterial
+    ) -> ModelEntity {
+        let mesh = SteppedOuterRimMesh.make(
+            name: name,
+            innerRadius: innerRadius,
+            outerRadius: outerRadius,
+            bodyThickness: bodyThickness,
+            lipThickness: lipThickness,
+            segments: 128
+        )
+        return ModelEntity(mesh: mesh, materials: [material])
+    }
+}
+
+/// Generates a closed ring prism with separate faces, keeping the lip edges crisp.
+private enum AnnularPrismMesh {
+    static func make(
+        name: String,
+        innerRadius: Float,
+        outerRadius: Float,
+        thickness: Float,
+        segments: Int
+    ) -> MeshResource {
+        precondition(innerRadius > 0 && outerRadius > innerRadius && thickness > 0 && segments >= 3)
+
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+        let top = thickness / 2
+        let bottom = -top
+
+        func appendQuad(
+            _ a: SIMD3<Float>,
+            _ b: SIMD3<Float>,
+            _ c: SIMD3<Float>,
+            _ d: SIMD3<Float>,
+            normals faceNormals: [SIMD3<Float>]
+        ) {
+            precondition(faceNormals.count == 4)
+            let orderedVertices: [SIMD3<Float>]
+            let orderedNormals: [SIMD3<Float>]
+            if simd_dot(simd_cross(b - a, c - a), faceNormals[0]) >= 0 {
+                orderedVertices = [a, b, c, d]
+                orderedNormals = faceNormals
+            } else {
+                // RealityKit culls clockwise triangles; reverse the face to match its normal.
+                orderedVertices = [a, d, c, b]
+                orderedNormals = [faceNormals[0], faceNormals[3], faceNormals[2], faceNormals[1]]
+            }
+            let start = UInt32(positions.count)
+            positions.append(contentsOf: orderedVertices)
+            normals.append(contentsOf: orderedNormals)
+            indices.append(contentsOf: [start, start + 1, start + 2, start, start + 2, start + 3])
+        }
+
+        func appendFlatQuad(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ c: SIMD3<Float>, _ d: SIMD3<Float>, normal: SIMD3<Float>) {
+            appendQuad(a, b, c, d, normals: [normal, normal, normal, normal])
+        }
+
+        for index in 0 ..< segments {
+            let first = Float(index) / Float(segments) * .pi * 2
+            let second = Float(index + 1) / Float(segments) * .pi * 2
+
+            func point(radius: Float, angle: Float, y: Float) -> SIMD3<Float> {
+                [cos(angle) * radius, y, sin(angle) * radius]
+            }
+
+            let outerA = point(radius: outerRadius, angle: first, y: top)
+            let outerB = point(radius: outerRadius, angle: second, y: top)
+            let outerC = point(radius: outerRadius, angle: second, y: bottom)
+            let outerD = point(radius: outerRadius, angle: first, y: bottom)
+            let innerA = point(radius: innerRadius, angle: first, y: top)
+            let innerB = point(radius: innerRadius, angle: second, y: top)
+            let innerC = point(radius: innerRadius, angle: second, y: bottom)
+            let innerD = point(radius: innerRadius, angle: first, y: bottom)
+
+            appendFlatQuad(outerA, outerB, innerB, innerA, normal: [0, 1, 0])
+            appendFlatQuad(outerD, innerD, innerC, outerC, normal: [0, -1, 0])
+
+            let firstNormal = SIMD3<Float>(cos(first), 0, sin(first))
+            let secondNormal = SIMD3<Float>(cos(second), 0, sin(second))
+            appendQuad(outerA, outerD, outerC, outerB, normals: [firstNormal, firstNormal, secondNormal, secondNormal])
+            appendQuad(innerB, innerC, innerD, innerA, normals: [-secondNormal, -secondNormal, -firstNormal, -firstNormal])
+        }
+
+        var descriptor = MeshDescriptor(name: name)
+        descriptor.positions = MeshBuffer(positions)
+        descriptor.normals = MeshBuffer(normals)
+        descriptor.primitives = .triangles(indices)
+
+        do {
+            return try MeshResource.generate(from: [descriptor])
+        } catch {
+            fatalError("Unable to generate \(name) mesh: \(error)")
+        }
+    }
+}
+
+/// A raised outer rim that shares the body wall instead of producing coplanar faces.
+private enum SteppedOuterRimMesh {
+    static func make(
+        name: String,
+        innerRadius: Float,
+        outerRadius: Float,
+        bodyThickness: Float,
+        lipThickness: Float,
+        segments: Int
+    ) -> MeshResource {
+        var positions: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+        let bodyHalf = bodyThickness / 2
+        let lipHalf = lipThickness / 2
+
+        func appendQuad(_ vertices: [SIMD3<Float>], normals faceNormals: [SIMD3<Float>]) {
+            let orderedVertices: [SIMD3<Float>]
+            let orderedNormals: [SIMD3<Float>]
+            if simd_dot(simd_cross(vertices[1] - vertices[0], vertices[2] - vertices[0]), faceNormals[0]) >= 0 {
+                orderedVertices = vertices
+                orderedNormals = faceNormals
+            } else {
+                orderedVertices = [vertices[0], vertices[3], vertices[2], vertices[1]]
+                orderedNormals = [faceNormals[0], faceNormals[3], faceNormals[2], faceNormals[1]]
+            }
+            let start = UInt32(positions.count)
+            positions.append(contentsOf: orderedVertices)
+            normals.append(contentsOf: orderedNormals)
+            indices.append(contentsOf: [start, start + 1, start + 2, start, start + 2, start + 3])
+        }
+
+        for index in 0 ..< segments {
+            let first = Float(index) / Float(segments) * .pi * 2
+            let second = Float(index + 1) / Float(segments) * .pi * 2
+            func point(radius: Float, angle: Float, y: Float) -> SIMD3<Float> {
+                [cos(angle) * radius, y, sin(angle) * radius]
+            }
+
+            let outerTopA = point(radius: outerRadius, angle: first, y: lipHalf)
+            let outerTopB = point(radius: outerRadius, angle: second, y: lipHalf)
+            let outerBodyA = point(radius: outerRadius, angle: first, y: bodyHalf)
+            let outerBodyB = point(radius: outerRadius, angle: second, y: bodyHalf)
+            let outerBottomA = point(radius: outerRadius, angle: first, y: -lipHalf)
+            let outerBottomB = point(radius: outerRadius, angle: second, y: -lipHalf)
+            let outerBodyBottomA = point(radius: outerRadius, angle: first, y: -bodyHalf)
+            let outerBodyBottomB = point(radius: outerRadius, angle: second, y: -bodyHalf)
+            let innerTopA = point(radius: innerRadius, angle: first, y: lipHalf)
+            let innerTopB = point(radius: innerRadius, angle: second, y: lipHalf)
+            let innerBottomA = point(radius: innerRadius, angle: first, y: -lipHalf)
+            let innerBottomB = point(radius: innerRadius, angle: second, y: -lipHalf)
+            let firstNormal = SIMD3<Float>(cos(first), 0, sin(first))
+            let secondNormal = SIMD3<Float>(cos(second), 0, sin(second))
+
+            appendQuad([outerTopA, outerTopB, innerTopB, innerTopA], normals: [[0, 1, 0], [0, 1, 0], [0, 1, 0], [0, 1, 0]])
+            appendQuad([outerBottomA, innerBottomA, innerBottomB, outerBottomB], normals: [[0, -1, 0], [0, -1, 0], [0, -1, 0], [0, -1, 0]])
+            appendQuad([innerTopB, innerBottomB, innerBottomA, innerTopA], normals: [-secondNormal, -secondNormal, -firstNormal, -firstNormal])
+            appendQuad([outerTopA, outerBodyA, outerBodyB, outerTopB], normals: [firstNormal, firstNormal, secondNormal, secondNormal])
+            appendQuad([outerBodyBottomA, outerBottomA, outerBottomB, outerBodyBottomB], normals: [firstNormal, firstNormal, secondNormal, secondNormal])
+        }
+
+        var descriptor = MeshDescriptor(name: name)
+        descriptor.positions = MeshBuffer(positions)
+        descriptor.normals = MeshBuffer(normals)
+        descriptor.primitives = .triangles(indices)
+        do {
+            return try MeshResource.generate(from: [descriptor])
+        } catch {
+            fatalError("Unable to generate \(name) mesh: \(error)")
+        }
+    }
+}
