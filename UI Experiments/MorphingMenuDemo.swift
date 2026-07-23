@@ -11,49 +11,34 @@ struct MorphingMenuDemo: View {
     @State private var selectedPhotos = Set<Int>()
     @State private var selectedFiles = Set<Int>()
     @State private var attachments: [ComposerAttachment] = []
-    @State private var tunings: [AnimationPart: AnimationTuning]
-
-    init() {
-        _tunings = State(initialValue: AnimationTuningStore.load())
-    }
 
     var body: some View {
-        GeometryReader { proxy in
-            let bottom = max(proxy.safeAreaInsets.bottom, 12)
-            ZStack(alignment: .bottom) {
-                Color.black.ignoresSafeArea()
-
-                composer
-                    .padding(.bottom, bottom)
-                    .padding(.horizontal, 30)
-
-                if phase == .closed {
-                    AnimationTuningDeck(tunings: $tunings) { AnimationTuningStore.save(tunings) }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, bottom + (attachments.isEmpty ? 58 : 156))
+        ZStack(alignment: .bottom) {
+            Color.black
+                .ignoresSafeArea()
+                .overlay(alignment: .bottom) {
+                    composer.padding(.horizontal, 30)
                 }
 
-                if phase != .closed {
-                    Color.black.opacity(0.001)
-                        .ignoresSafeArea()
-                        .onTapGesture { close() }
-                }
+            if phase != .closed {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { close() }
+            }
 
-                if surfaceMounted {
-                    MorphingSurface(
-                        phase: phase,
-                        renderedPanel: renderedPanel,
-                        bottomInset: bottom,
-                        tunings: tunings,
-                        selectedPhotos: $selectedPhotos,
-                        selectedFiles: $selectedFiles,
-                        open: openPanel,
-                        back: showItems,
-                        close: close,
-                        add: addSelection
-                    )
-                    .transition(.identity)
-                }
+            if surfaceMounted {
+                MorphingSurface(
+                    phase: phase,
+                    renderedPanel: renderedPanel,
+                    bottomInset: 0,
+                    selectedPhotos: $selectedPhotos,
+                    selectedFiles: $selectedFiles,
+                    open: openPanel,
+                    back: showItems,
+                    close: close,
+                    add: addSelection
+                )
+                .transition(.identity)
             }
         }
         .preferredColorScheme(.dark)
@@ -82,14 +67,11 @@ struct MorphingMenuDemo: View {
                         .frame(width: 38, height: 38).foregroundStyle(Color(hex: 0xECECEC))
                         .opacity(phase == .closed ? 1 : 0)
                         .scaleEffect(phase == .closed ? 1 : 0.72)
-                        .animation(tuning(.plusTrigger).animation(), value: phase)
+                        .animation(.linear(duration: 0.28).delay(0.12), value: phase)
                 }
                 Text("Ask ChatGPT").font(.system(size: 16)).foregroundStyle(Color(hex: 0x8E8E93))
                 Spacer()
                 Image(systemName: "mic").font(.system(size: 18)).foregroundStyle(.gray)
-                Image(systemName: "waveform").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 32, height: 32)
-                    .background(Color(hex: 0x3B82F6), in: Circle())
             }
             .padding(.horizontal, 12).frame(height: 45)
         }
@@ -98,13 +80,12 @@ struct MorphingMenuDemo: View {
         .frame(height: composerHeight, alignment: .bottom)
         .background(GlassShape(cornerRadius: 28))
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .animation(tuning(.composerResize).animation(), value: attachments.count)
+        .animation(.spring(response: 0.2, dampingFraction: 0.72), value: attachments.count)
         // Keep the enclosing layout frame fixed. The parent ZStack therefore
         // never has to animate this view's vertical position.
         .frame(height: 143, alignment: .bottom)
     }
 
-    private func tuning(_ part: AnimationPart) -> AnimationTuning { tunings[part] ?? .defaults[part]! }
     private func showItems() {
         surfaceMounted = true
         phase = .items
@@ -116,7 +97,7 @@ struct MorphingMenuDemo: View {
         phase = .panel(panel)
     }
     private func close() {
-        withAnimation(tuning(.menuMorph).animation()) { phase = .closed }
+        withAnimation(.spring(response: 0.26, dampingFraction: 0.79)) { phase = .closed }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.46) {
             guard phase == .closed else { return }
             surfaceMounted = false
@@ -124,10 +105,10 @@ struct MorphingMenuDemo: View {
             selectedPhotos.removeAll(); selectedFiles.removeAll()
         }
     }
-    private func remove(_ attachment: ComposerAttachment) { withAnimation(tuning(.attachmentChip).animation()) { attachments.removeAll { $0.id == attachment.id } } }
+    private func remove(_ attachment: ComposerAttachment) { withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { attachments.removeAll { $0.id == attachment.id } } }
     private func addSelection(_ panel: MenuPanel) {
         let new: [ComposerAttachment] = panel == .photos ? selectedPhotos.sorted().map { .photo($0) } : selectedFiles.sorted().map { .file($0) }
-        withAnimation(tuning(.attachmentChip).animation()) { attachments.append(contentsOf: new); phase = .closed }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) { attachments.append(contentsOf: new); phase = .closed }
         selectedPhotos.removeAll(); selectedFiles.removeAll()
     }
 }
@@ -142,7 +123,6 @@ private enum ComposerAttachment: Identifiable, Equatable {
 
 private struct ItemMenu: View {
     let open: (MenuPanel) -> Void
-    let rowAnimation: Animation
     @State private var visible = false
     var body: some View {
         VStack(spacing: 0) {
@@ -151,14 +131,14 @@ private struct ItemMenu: View {
             menuRow("Files", "folder", 2) { open(.files) }
         }
         .padding(10)
-        .onAppear { withAnimation(rowAnimation) { visible = true } }
+        .onAppear { withAnimation(.easeOut(duration: 0.27)) { visible = true } }
     }
     private func menuRow(_ title: String, _ icon: String, _ index: Int, action: @escaping () -> Void) -> some View {
         Button(action: action) { HStack(spacing: 16) {
             Image(systemName: icon).font(.system(size: 18)).frame(width: 44, height: 44).background(.white.opacity(0.1), in: Circle())
             Text(title).font(.system(size: 17, weight: .light)); Spacer()
         }.foregroundStyle(Color(hex: 0xECECEC)).frame(height: 58).opacity(visible ? 1 : 0).offset(y: visible ? 0 : 14).scaleEffect(visible ? 1 : 0.8)
-        }.buttonStyle(.plain).animation(rowAnimation.delay(Double(index) * 0.055), value: visible)
+        }.buttonStyle(.plain).animation(.easeOut(duration: 0.27).delay(Double(index) * 0.055), value: visible)
     }
 }
 
@@ -169,7 +149,6 @@ private struct MorphingSurface: View {
     let phase: MorphingMenuDemo.Phase
     let renderedPanel: MenuPanel?
     let bottomInset: CGFloat
-    let tunings: [AnimationPart: AnimationTuning]
     @Binding var selectedPhotos: Set<Int>
     @Binding var selectedFiles: Set<Int>
     let open: (MenuPanel) -> Void
@@ -178,7 +157,6 @@ private struct MorphingSurface: View {
     @State private var panelExtended = false
     @State private var surfaceVisible = false
     private var panel: MenuPanel? { if case .panel(let value) = phase { value } else { nil } }
-    private func tuning(_ part: AnimationPart) -> AnimationTuning { tunings[part] ?? .defaults[part]! }
     private var menuOpen: Bool { menuExpanded && phase != .closed }
     private var isExtended: Bool { panelExtended }
     var count: Int { panel == .photos ? selectedPhotos.count : selectedFiles.count }
@@ -195,7 +173,7 @@ private struct MorphingSurface: View {
                 GlassShape(cornerRadius: radius)
                 // Both layers occupy the same surface. Their cross-fade happens
                 // while its frame is springing to the new geometry.
-                ItemMenu(open: open, rowAnimation: tuning(.menuRows).animation())
+                ItemMenu(open: open)
                     .padding(10)
                     .opacity(isExtended ? 0 : (menuOpen ? 1 : 0))
                     .scaleEffect(isExtended ? 0.97 : 1, anchor: .bottomLeading)
@@ -224,8 +202,8 @@ private struct MorphingSurface: View {
             .offset(x: isExtended ? 8 : (menuOpen ? 30 : 38))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             .padding(.bottom, menuOpen ? bottomInset - 4.5 : bottomInset + 3.5)
-            .animation(tuning(.panelMorph).animation(), value: isExtended)
-            .animation(tuning(.menuMorph).animation(), value: menuOpen)
+            .animation(.spring(response: 0.3, dampingFraction: 0.84), value: isExtended)
+            .animation(.spring(response: 0.26, dampingFraction: 0.79), value: menuOpen)
             .opacity(surfaceVisible ? 1 : 0)
         }
         .onAppear {
@@ -233,16 +211,16 @@ private struct MorphingSurface: View {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { surfaceVisible = true }
-                withAnimation(tuning(.menuMorph).animation()) { menuExpanded = true }
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.79)) { menuExpanded = true }
             }
         }
         .onChange(of: phase) { _, newPhase in
-            withAnimation(tuning(.menuMorph).animation()) {
+            withAnimation(.spring(response: 0.26, dampingFraction: 0.79)) {
                 menuExpanded = newPhase != .closed
             }
         }
         .onChange(of: panel) { _, newPanel in
-            withAnimation(tuning(.panelMorph).animation()) {
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
                 panelExtended = newPanel != nil
             }
         }
@@ -250,7 +228,7 @@ private struct MorphingSurface: View {
             if newPhase == .closed {
                 // Keep the glass present while it returns to the trigger, then
                 // dissolve only in the final 160ms of the close motion.
-                withAnimation(tuning(.closeDissolve).animation()) { surfaceVisible = false }
+                withAnimation(.easeOut(duration: 0.11).delay(0.12)) { surfaceVisible = false }
             } else {
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
