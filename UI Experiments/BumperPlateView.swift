@@ -19,93 +19,194 @@ private enum Ease {
     }
 }
 
+/// Shared rolling relationship for the entrance and horizontally paged states.
+/// `phase` is a signed page location; one full page away maps to 0.72 m in the
+/// RealityKit scene, then the standard no-slip relationship gives theta = x / r.
+private enum PlateRollPhysics {
+    static let radius: Float = 0.225
+    static let displayedScale: Float = 0.5
+    static let displayedRadius = radius * displayedScale
+}
+
 /// An asset-free, procedural RealityKit display of a standard Olympic bumper plate.
 struct BumperPlateView: View {
-    @State private var scene = BumperPlateScene()
-    @State private var scale: Float = 0.5
-    @State private var magnifyStartScale: Float = 0.5
-    @State private var isMagnifying = false
-    private let baseColor = Color(red: 0.02, green: 0.23, blue: 0.72)
-    private let bumperDarkening = 0.18
-    private let finalXTiltDegrees = 20.0
+    @State private var pager = BumperPlatePager()
+    @State private var page = 0
+    @State private var direction: BumperPagerDirection?
+    @State private var introFinished = false
+
+    private let pages = [
+        PlateStyle(color: Color(red: 0.02, green: 0.23, blue: 0.72), weight: "45"),
+        PlateStyle(color: Color(red: 0.96, green: 0.66, blue: 0.04), weight: "35"),
+        PlateStyle(color: Color(red: 0.06, green: 0.52, blue: 0.30), weight: "25")
+    ]
 
     var body: some View {
-        RealityView { content in
-            content.add(scene.root)
-            scene.apply(
-                scale: scale,
-                baseColor: UIColor(baseColor),
-                bumperDarkening: Float(bumperDarkening)
-            )
-            scene.playReturnAnimation(
-                from: animationStart,
-                travelDuration: 0.75,
-                landingDuration: 0.65,
-                finalXTilt: Float(finalXTiltDegrees * .pi / 180)
-            )
-        } update: { _ in
-            scene.apply(
-                scale: scale,
-                baseColor: UIColor(baseColor),
-                bumperDarkening: Float(bumperDarkening)
-            )
+        GeometryReader { proxy in
+            RealityView { content in
+                content.add(pager.root)
+                pager.show(style: pages[page])
+                pager.playIntro()
+            }
+            .gesture(pagingGesture(width: proxy.size.width))
+            .accessibilityLabel("Olympic bumper plate page \(page + 1) of \(pages.count)")
         }
         .background(Color(uiColor: .systemGray6))
-        .accessibilityLabel("Interactive blue Olympic bumper plate")
-        .simultaneousGesture(magnifyGesture)
-        .overlay(alignment: .bottomTrailing) {
-            VStack(spacing: 10) {
-                Button {
-                    scene.playReturnAnimation(
-                        from: animationStart,
-                        travelDuration: 0.75,
-                        landingDuration: 0.65,
-                        finalXTilt: Float(finalXTiltDegrees * .pi / 180)
-                    )
-                } label: {
-                    Label("Play return animation", systemImage: "play.fill")
-                        .labelStyle(.iconOnly)
-                        .padding(12)
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel("Play wheel return animation")
-
-                Button {
-                    scene.showAnimationStart(from: animationStart)
-                } label: {
-                    Label("Reset to animation start", systemImage: "arrow.counterclockwise")
-                        .labelStyle(.iconOnly)
-                        .padding(12)
-                }
-                .buttonStyle(.glass)
-                .accessibilityLabel("Reset to animation start")
-            }
-            .padding()
+        .task {
+            try? await Task.sleep(for: .milliseconds(1_450))
+            introFinished = true
         }
     }
 
-    private var magnifyGesture: some Gesture {
-        MagnifyGesture()
+    private func pagingGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8)
             .onChanged { value in
-                if !isMagnifying {
-                    magnifyStartScale = scale
-                    isMagnifying = true
+                guard introFinished, width > 0 else { return }
+                if direction == nil {
+                    let candidate: BumperPagerDirection = value.translation.width < 0 ? .next : .previous
+                    direction = candidate
+                    if let destination = destination(for: candidate) {
+                        pager.begin(current: pages[page], incoming: pages[destination])
+                    } else {
+                        pager.beginOverscroll(current: pages[page])
+                    }
                 }
-
-                scale = min(max(magnifyStartScale * Float(value.magnification), 0.7), 1.5)
+                guard let direction else { return }
+                let rawProgress = min(abs(value.translation.width) / width, 1)
+                let progress = destination(for: direction) == nil ? min(rawProgress, 0.15) : rawProgress
+                pager.setProgress(progress, direction: direction)
             }
-            .onEnded { _ in
-                isMagnifying = false
+            .onEnded { value in
+                guard let direction else { return }
+                let rawProgress = min(abs(value.translation.width) / max(width, 1), 1)
+                let progress = destination(for: direction) == nil ? min(rawProgress, 0.15) : rawProgress
+                let projected = abs(value.predictedEndTranslation.width) / max(width, 1)
+                let destination = max(progress, projected) > 0.28 ? self.destination(for: direction) : nil
+                pager.animate(
+                    from: progress,
+                    to: destination == nil ? 0 : 1,
+                    direction: direction
+                ) {
+                    if let destination {
+                        self.page = destination
+                        self.pager.finish(style: self.pages[destination])
+                    } else {
+                        self.pager.cancel(style: self.pages[self.page])
+                    }
+                    self.direction = nil
+                }
             }
     }
 
-    private var animationStart: BumperPlateScene.AnimationStart {
-        .init(
-            position: [0.41, 0.22, -0.90],
-            yaw: 55 * .pi / 180
+    private func destination(for direction: BumperPagerDirection) -> Int? {
+        let index = page + direction.offset
+        return pages.indices.contains(index) ? index : nil
+    }
+}
+
+private struct PlateStyle {
+    let color: Color
+    let weight: String
+}
+
+private enum BumperPagerDirection {
+    case next, previous
+
+    var offset: Int { self == .next ? 1 : -1 }
+    var sign: Float { self == .next ? -1 : 1 }
+}
+
+@MainActor
+private final class BumperPlatePager {
+    let root = Entity()
+    private let current = BumperPlateScene(includesLighting: true, includesCamera: true)
+    private let incoming = BumperPlateScene(includesLighting: false, includesCamera: false)
+    private var animationTask: Task<Void, Never>?
+    private let travel: Float = 0.72
+
+    init() {
+        root.addChild(current.root)
+        root.addChild(incoming.root)
+        incoming.root.isEnabled = false
+    }
+
+    func show(style: PlateStyle) {
+        animationTask?.cancel()
+        configure(current, style: style)
+        current.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.root.isEnabled = false
+    }
+
+    func playIntro() {
+        current.playReturnAnimation(
+            from: .init(position: [0.41, 0.22, -0.90], yaw: 55 * .pi / 180),
+            travelDuration: 0.75,
+            landingDuration: 0.65,
+            finalXTilt: 20 * .pi / 180
         )
     }
 
+    func begin(current style: PlateStyle, incoming next: PlateStyle) {
+        animationTask?.cancel()
+        configure(current, style: style)
+        configure(incoming, style: next)
+        current.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.root.isEnabled = true
+    }
+
+    func beginOverscroll(current style: PlateStyle) {
+        animationTask?.cancel()
+        configure(current, style: style)
+        current.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.root.isEnabled = false
+    }
+
+    func setProgress(_ progress: CGFloat, direction: BumperPagerDirection) {
+        let progress = Float(min(max(progress, 0), 1))
+        current.setPagerPose(x: direction.sign * travel * progress)
+        incoming.setPagerPose(x: -direction.sign * travel * (1 - progress))
+    }
+
+    func animate(
+        from start: CGFloat,
+        to target: CGFloat,
+        direction: BumperPagerDirection,
+        completion: @escaping @MainActor () -> Void
+    ) {
+        animationTask?.cancel()
+        animationTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let began = Date()
+            while !Task.isCancelled {
+                let elapsed = Date().timeIntervalSince(began)
+                let t = Float(min(elapsed / 0.24, 1))
+                let eased = Ease.out(t, power: 3)
+                self.setProgress(CGFloat(Float(start) + (Float(target) - Float(start)) * eased), direction: direction)
+                if t == 1 { break }
+                try? await Task.sleep(nanoseconds: 8_000_000)
+            }
+            guard !Task.isCancelled else { return }
+            completion()
+        }
+    }
+
+    func finish(style: PlateStyle) {
+        configure(current, style: style)
+        current.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.root.isEnabled = false
+    }
+
+    func cancel(style: PlateStyle) {
+        configure(current, style: style)
+        current.showRestingPose(finalXTilt: 20 * .pi / 180)
+        incoming.root.isEnabled = false
+    }
+
+    private func configure(_ scene: BumperPlateScene, style: PlateStyle) {
+        scene.setWeight(style.weight)
+        scene.apply(baseColor: UIColor(style.color), bumperDarkening: 0.18)
+    }
 }
 
 @MainActor
@@ -126,9 +227,10 @@ private final class BumperPlateScene {
     private let outerWrap: ModelEntity
     private let textAnchor = Entity()
     private var raisedLabels: [ModelEntity] = []
+    private var displayedWeight = "45"
     private var spinTask: Task<Void, Never>?
 
-    init() {
+    init(includesLighting: Bool = true, includesCamera: Bool = true) {
         let model = BumperPlateModel.make()
         rubberBody = model.rubberBody
         innerBumper = model.innerBumper
@@ -137,49 +239,58 @@ private final class BumperPlateScene {
         root.addChild(animationLayer)
         animationLayer.addChild(plate)
         plate.addChild(wheelSpinner)
+        plate.orientation = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
+        plate.scale = SIMD3(repeating: PlateRollPhysics.displayedScale)
         wheelSpinner.addChild(model.root)
         wheelSpinner.addChild(textAnchor)
         raisedLabels = makeRaisedLabels(
+            weightText: "45",
             material: BumperPlateModel.markingMaterial,
             size: 1.16,
             weight: .black
         )
         raisedLabels.forEach { textAnchor.addChild($0) }
 
-        var key = DirectionalLightComponent()
-        key.color = .white
-        key.intensity = 7_500
-        keyLight.light = key
-        configureKeyShadow(orthographicScale: 0.65)
-        keyLight.look(at: .zero, from: [0.35, 0.55, 0.4], relativeTo: nil)
-        root.addChild(keyLight)
+        if includesLighting {
+            var key = DirectionalLightComponent()
+            key.color = .white
+            key.intensity = 7_500
+            keyLight.light = key
+            configureKeyShadow(orthographicScale: 0.65)
+            keyLight.look(at: .zero, from: [0.35, 0.55, 0.4], relativeTo: nil)
+            root.addChild(keyLight)
 
-        // A restrained opposing light reveals the far shoulders of both raised rings.
-        // It is intentionally much weaker than the key, so the top-right shadow direction remains clear.
-        let revealLight = Entity()
-        var reveal = DirectionalLightComponent()
-        reveal.color = UIColor(red: 0.74, green: 0.84, blue: 1, alpha: 1)
-        reveal.intensity = 1_200
-        revealLight.components.set(reveal)
-        revealLight.look(at: .zero, from: [-0.4, 0.34, -0.42], relativeTo: nil)
-        root.addChild(revealLight)
+            let revealLight = Entity()
+            var reveal = DirectionalLightComponent()
+            reveal.color = UIColor(red: 0.74, green: 0.84, blue: 1, alpha: 1)
+            reveal.intensity = 1_200
+            revealLight.components.set(reveal)
+            revealLight.look(at: .zero, from: [-0.4, 0.34, -0.42], relativeTo: nil)
+            root.addChild(revealLight)
+        }
 
-        let camera = Entity()
-        camera.components.set(PerspectiveCameraComponent())
-        camera.look(at: [0, 0, 0], from: [0, 0, 0.64], relativeTo: nil)
-        root.addChild(camera)
+        if includesCamera {
+            let camera = Entity()
+            camera.components.set(PerspectiveCameraComponent())
+            camera.look(at: [0, 0, 0], from: [0, 0, 0.64], relativeTo: nil)
+            root.addChild(camera)
+        }
     }
 
-    func apply(
-        scale: Float,
-        baseColor: UIColor,
-        bumperDarkening: Float
-    ) {
-        // The neutral control pose is an upright plate facing the viewer.
-        let faceForward = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
-        plate.orientation = faceForward
-        plate.scale = SIMD3(repeating: scale)
+    func setWeight(_ weight: String) {
+        guard weight != displayedWeight else { return }
+        raisedLabels.forEach { $0.removeFromParent() }
+        raisedLabels = makeRaisedLabels(
+            weightText: weight,
+            material: BumperPlateModel.markingMaterial,
+            size: 1.16,
+            weight: .black
+        )
+        raisedLabels.forEach { textAnchor.addChild($0) }
+        displayedWeight = weight
+    }
 
+    func apply(baseColor: UIColor, bumperDarkening: Float) {
         rubberBody.model?.materials = [BumperPlateModel.rubberMaterial(baseColor: baseColor)]
         let bumperMaterial = BumperPlateModel.bumperMaterial(baseColor: baseColor, darkening: bumperDarkening)
         innerBumper.model?.materials = [bumperMaterial]
@@ -188,19 +299,25 @@ private final class BumperPlateScene {
         raisedLabels.forEach { $0.model?.materials = [BumperPlateModel.markingMaterial] }
     }
 
-    func showAnimationStart(from start: AnimationStart) {
+    func showRestingPose(finalXTilt: Float) {
         spinTask?.cancel()
+        spinTask = nil
         animationLayer.stopAllAnimations()
-        animationLayer.transform = Transform(
-            scale: SIMD3(repeating: 1),
-            rotation: simd_quatf(angle: start.yaw, axis: [0, 1, 0]),
-            translation: start.position
-        )
-        wheelSpinner.orientation = simd_quatf(
-            angle: -presetRoll(for: start.position),
-            axis: [0, 1, 0]
-        )
-        focusKeyShadow(on: start.position)
+        animationLayer.position = .zero
+        animationLayer.orientation = simd_quatf(angle: finalXTilt, axis: [1, 0, 0])
+            * simd_quatf(angle: -.pi, axis: [0, 1, 0])
+        wheelSpinner.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        focusKeyShadow(on: .zero)
+    }
+
+    func setPagerPose(x: Float) {
+        let resting = simd_quatf(angle: 20 * .pi / 180, axis: [1, 0, 0])
+            * simd_quatf(angle: -.pi, axis: [0, 1, 0])
+        animationLayer.position = [x, 0, 0]
+        // This is the same no-slip relationship as the rollout: theta = x / r.
+        animationLayer.orientation = simd_quatf(angle: -x / PlateRollPhysics.displayedRadius, axis: [0, 0, 1]) * resting
+        wheelSpinner.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
+        focusKeyShadow(on: .zero)
     }
 
     func playReturnAnimation(
@@ -210,6 +327,7 @@ private final class BumperPlateScene {
         finalXTilt: Float
     ) {
         spinTask?.cancel()
+        spinTask = nil
         animationLayer.stopAllAnimations()
         configureKeyShadow(orthographicScale: 0.65)
 
@@ -277,6 +395,7 @@ private final class BumperPlateScene {
             self.wheelSpinner.orientation = simd_quatf(angle: 0, axis: [0, 1, 0])
             self.configureKeyShadow(orthographicScale: 0.65)
             self.focusKeyShadow(on: .zero)
+            self.spinTask = nil
         }
     }
 
@@ -289,7 +408,7 @@ private final class BumperPlateScene {
     }
 
     private func presetRoll(for startPosition: SIMD3<Float>, exaggeration: Float = 2) -> Float {
-        let plateRadius: Float = 0.225
+        let plateRadius = PlateRollPhysics.radius
         // Z is depth, not ground distance. Only the screen-plane diagonal contributes to roll.
         let travelDistance = simd_length(SIMD2(startPosition.x, startPosition.y))
         return exaggeration * travelDistance / plateRadius
@@ -308,6 +427,7 @@ private final class BumperPlateScene {
     }
 
     private func makeRaisedLabels(
+        weightText: String,
         material: PhysicallyBasedMaterial,
         size: Float,
         weight: UIFont.Weight
@@ -319,7 +439,7 @@ private final class BumperPlateScene {
         }
 
         let weightMesh = MeshResource.generateText(
-            "45",
+            weightText,
             extrusionDepth: 0.0025,
             font: roundedFont(0.032 * CGFloat(size))
         )
@@ -333,8 +453,8 @@ private final class BumperPlateScene {
         let upsideDown = faceUp * simd_quatf(angle: .pi, axis: [0, 0, 1])
         let faceDown = simd_quatf(angle: .pi / 2, axis: [1, 0, 0])
         let rearUpsideDown = faceDown * simd_quatf(angle: .pi, axis: [0, 0, 1])
-        // The flat band runs from the 92 mm inner lip to the 178 mm outer lip.
-        let sideLabelCenter: Float = (0.092 + 0.178) / 2
+        // The flat band runs from the 78 mm inner lip to the 178 mm outer lip.
+        let sideLabelCenter: Float = (0.078 + 0.178) / 2
 
         func label(mesh: MeshResource, rotation: simd_quatf, target: SIMD3<Float>) -> ModelEntity {
             let label = ModelEntity(mesh: mesh, materials: [material])
@@ -389,7 +509,7 @@ private enum BumperPlateModel {
         let innerBumper = ring(
             name: "Inner raised rubber lip",
             innerRadius: 0.040,
-            outerRadius: 0.092,
+            outerRadius: 0.078,
             thickness: 0.045,
             material: bumperMaterial(baseColor: defaultBaseColor, darkening: 0.42)
         )
