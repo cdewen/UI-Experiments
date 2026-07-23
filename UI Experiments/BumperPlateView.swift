@@ -34,6 +34,7 @@ struct BumperPlateView: View {
     @State private var page = 0
     @State private var direction: BumperPagerDirection?
     @State private var introFinished = false
+    @State private var usesBlackBackground = true
 
     private let pages = [
         PlateStyle(color: Color(red: 0.02, green: 0.23, blue: 0.72), weight: "45"),
@@ -43,15 +44,25 @@ struct BumperPlateView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            RealityView { content in
-                content.add(pager.root)
-                pager.show(style: pages[page])
-                pager.playIntro()
+            ZStack(alignment: .bottom) {
+                RealityView { content in
+                    content.add(pager.root)
+                    pager.show(style: pages[page])
+                    pager.playIntro()
+                }
+                .background(usesBlackBackground ? Color.black : Color.white)
+                .gesture(pagingGesture(width: proxy.size.width))
+                .accessibilityLabel("Olympic bumper plate page \(page + 1) of \(pages.count)")
+
+                Toggle("Black background", isOn: $usesBlackBackground)
+                    .toggleStyle(.switch)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 11)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .padding(.bottom, 20)
             }
-            .gesture(pagingGesture(width: proxy.size.width))
-            .accessibilityLabel("Olympic bumper plate page \(page + 1) of \(pages.count)")
         }
-        .background(Color(uiColor: .systemGray6))
+        .background(usesBlackBackground ? Color.black : Color.white)
         .task {
             try? await Task.sleep(for: .milliseconds(1_450))
             introFinished = true
@@ -331,7 +342,7 @@ private final class BumperPlateScene {
         animationLayer.stopAllAnimations()
         configureKeyShadow(orthographicScale: 0.65)
 
-        let rollExaggeration: Float = 2.0
+        let rollExaggeration: Float = 2.6
         let travelEasePower: Float = 2.0
         let rollEasePower: Float = 1.5
         let startPosition = start.position
