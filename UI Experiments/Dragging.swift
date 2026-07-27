@@ -165,11 +165,15 @@ private struct DropCard: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: CardMetrics.outerRadius)
-            .fill(color.opacity(0.3))
+            .fill(.background)
             .frame(
                 width: CardMetrics.cardWidth,
                 height: CardMetrics.cardHeight
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: CardMetrics.outerRadius)
+                    .fill(color.opacity(0.5))
+            }
             .overlay {
                 RoundedRectangle(cornerRadius: CardMetrics.outerRadius)
                     .stroke(color, lineWidth: 2)
@@ -272,27 +276,7 @@ struct Dragging: View {
     private static let sideReactionDuration: TimeInterval = 0.32
 
     // The last card in each array is the card on top of that pile.
-    @State private var centerCards = [
-        Card("dune"),
-        Card("matrix"),
-        Card("orange"),
-        Card("psycho"),
-        Card("blade_runner"),
-        Card("fight_club"),
-        Card("2001"),
-        Card("donnie_darko"),
-        Card("nightcrawler"),
-        Card("drive"),
-        Card("se7en"),
-        Card("mulholland_drive"),
-        Card("eyes_wide_shut"),
-        Card("the_shining"),
-        Card("pulp_fiction"),
-        Card("taxi_driver"),
-        Card("memento"),
-        Card("no_country_for_old_men"),
-        Card("ex_machina"),
-    ]
+    @State private var centerCards = Dragging.makeCards()
     @State private var sidePiles = PerSide(
         left: SidePileState(),
         right: SidePileState()
@@ -333,6 +317,7 @@ struct Dragging: View {
                         // therefore always share the same animated offset.
                         DropCard(color: side.color)
                             .offset(pileOffset)
+                            .zIndex(3)
 
                         ForEach(Array(cards.enumerated()), id: \.element.id) {
                             index, card in
@@ -388,6 +373,17 @@ struct Dragging: View {
                             )
                             .allowsHitTesting(index == centerCards.count - 1)
                             .zIndex(card.id == movingCardID ? 10 : 2)
+                    }
+
+                    if centerCards.isEmpty {
+                        Button(
+                            "Reset",
+                            systemImage: "arrow.counterclockwise",
+                            action: resetCards
+                        )
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.large)
+                        .zIndex(3)
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -670,6 +666,42 @@ struct Dragging: View {
     private func centerRotation(at index: Int, count: Int) -> Double {
         guard index < count - 1 else { return 0 }
         return index.isMultiple(of: 2) ? 8 : -8
+    }
+
+    private func resetCards() {
+        interaction = .idle(nil)
+        movingCardID = nil
+        restingOffset = .zero
+        settlingMotion = nil
+        sidePiles = PerSide(
+            left: SidePileState(),
+            right: SidePileState()
+        )
+        centerCards = Self.makeCards()
+    }
+
+    private static func makeCards() -> [Card] {
+        [
+            Card("dune"),
+            Card("matrix"),
+            Card("orange"),
+            Card("psycho"),
+            Card("blade_runner"),
+            Card("fight_club"),
+            Card("2001"),
+            Card("donnie_darko"),
+            Card("nightcrawler"),
+            Card("drive"),
+            Card("se7en"),
+            Card("mulholland_drive"),
+            Card("eyes_wide_shut"),
+            Card("the_shining"),
+            Card("pulp_fiction"),
+            Card("taxi_driver"),
+            Card("memento"),
+            Card("no_country_for_old_men"),
+            Card("ex_machina"),
+        ]
     }
 
     private func sidePileOffset(
