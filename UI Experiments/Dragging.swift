@@ -59,7 +59,7 @@ private struct InteractionLayout {
     private static let dropZoneFraction: CGFloat = 0.4
     private static let dropZoneHysteresis: CGFloat = 18
     private static let detachReleaseInset: CGFloat = 10
-    private static let sideCardOffscreenFraction: CGFloat = 0.85
+    private static let sideCardOffscreenFraction: CGFloat = 0.9
 
     let size: CGSize
 
@@ -340,10 +340,19 @@ struct Dragging: View {
 
                     ForEach(Array(centerCards.enumerated()), id: \.element.id) {
                         index, card in
+                        let rotation = centerRotation(
+                            at: index,
+                            count: centerCards.count
+                        )
 
                         CenterCard(color: card.color)
+                            .rotationEffect(.degrees(rotation))
+                            .animation(
+                                .spring(duration: 0.35, bounce: 0.2),
+                                value: rotation
+                            )
                             .offset(
-                                    cardOffset(
+                                cardOffset(
                                         for: card,
                                         home: .zero,
                                         movingOffset: centerOffset
@@ -636,6 +645,17 @@ struct Dragging: View {
         movingOffset: CGSize
     ) -> CGSize {
         card.id == movingCardID ? movingOffset : home
+    }
+
+    private func centerRotation(at index: Int, count: Int) -> Double {
+        switch count - index - 1 {
+        case 1:
+            return 6
+        case 2:
+            return -6
+        default:
+            return 0
+        }
     }
 
     private func sidePileOffset(
