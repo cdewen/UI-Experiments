@@ -6,10 +6,11 @@ private enum AttachmentSide: CaseIterable, Identifiable {
 
     var id: Self { self }
     var direction: CGFloat { self == .left ? -1 : 1 }
-    var color: Color { self == .left ? .blue : .red }
+    var color: Color { self == .left ? .red : .green }
 }
 
 private struct DragSession {
+    let cardID: UUID
     let origin: CGSize
     var attachedSide: AttachmentSide?
     var detachedSide: AttachmentSide?
@@ -17,6 +18,15 @@ private struct DragSession {
 
     var movingSide: AttachmentSide? {
         attachedSide ?? reactingSide
+    }
+}
+
+private struct Card: Identifiable {
+    let id = UUID()
+    let color: Color
+
+    init(_ color: Color) {
+        self.color = color
     }
 }
 
@@ -55,19 +65,11 @@ private struct InteractionLayout {
 
     var leftDropBoundary: CGFloat {
         let halfWidth = size.width / 2
-        return halfWidth * (1 - clampedDropZoneFraction)
+        return halfWidth * (1 - Self.dropZoneFraction)
     }
 
     var rightDropBoundary: CGFloat {
         size.width - leftDropBoundary
-    }
-
-    private var clampedDropZoneFraction: CGFloat {
-        min(max(Self.dropZoneFraction, 0), 1)
-    }
-
-    func homeOffset(for side: AttachmentSide?) -> CGSize {
-        side.map(sideHomeOffset) ?? .zero
     }
 
     func sideHomeOffset(_ side: AttachmentSide) -> CGSize {
@@ -126,11 +128,14 @@ private struct InteractionLayout {
         let actualSide = side(at: offset)
 
         if let current {
-            if isWithinReactionRange(current, at: offset),
-               isWithinReactionRange(current, at: predictedOffset) {
+            // Prediction helps a free card choose a side, but must not detach
+            // a side that is already reacting. During a slow reversal the
+            // predicted endpoint can jump across the boundary even though the
+            // card itself has not crossed the hysteresis release threshold.
+            if isWithinReactionRange(current, at: offset) {
                 return current
             }
-            return actualSide == current ? nil : actualSide
+            return actualSide
         }
 
         guard let actualSide,
@@ -173,6 +178,8 @@ private struct DropCard: View {
 }
 
 private struct CenterCard: View {
+    var color: Color
+
     var body: some View {
         RoundedRectangle(
             cornerRadius: max(
@@ -180,7 +187,7 @@ private struct CenterCard: View {
                 0
             )
         )
-        .fill(.primary)
+        .fill(color)
         .frame(
             width: CardMetrics.posterWidth,
             height: CardMetrics.posterHeight
@@ -215,6 +222,7 @@ private struct SampledSpring<Value: Animatable> {
             )
         )
     }
+
 }
 
 private extension SampledSpring where Value == CGFloat {
@@ -228,6 +236,12 @@ private extension SampledSpring where Value == CGFloat {
             bounce: 0
         )
     }
+}
+
+private struct SidePileState {
+    var cards: [Card] = []
+    var attachmentMotion = SampledSpring<CGFloat>.resting(at: 0)
+    var reactiveAnchor = CGSize.zero
 }
 
 private struct PerSide<Value> {
@@ -250,20 +264,24 @@ private struct PerSide<Value> {
 // each axis. The card can continue travelling away from its target before the
 // spring curves it back, instead of immediately snapping onto a straight line.
 struct Dragging: View {
-    private static let maximumThrowSpeed: CGFloat = 3_500
+    private static let maximumThrowSpeed: CGFloat = 2_500
     private static let sideReactionDuration: TimeInterval = 0.32
 
+    // The last card in each array is the card on top of that pile.
+    @State private var centerCards = [
+        Card(.orange),
+        Card(.blue),
+        Card(.primary),
+    ]
+    @State private var sidePiles = PerSide(
+        left: SidePileState(),
+        right: SidePileState()
+    )
+
     @State private var interaction: InteractionState = .idle(nil)
+    @State private var movingCardID: Card.ID?
     @State private var restingOffset = CGSize.zero
     @State private var settlingMotion: SampledSpring<CGSize>?
-    @State private var attachmentMotion = PerSide<SampledSpring<CGFloat>>(
-        left: .resting(at: 0),
-        right: .resting(at: 0)
-    )
-    @State private var reactiveAnchor = PerSide<CGSize>(
-        left: .zero,
-        right: .zero
-    )
     @GestureState private var dragTranslation = CGSize.zero
 
     private func centerOffset(at date: Date) -> CGSize {
@@ -282,29 +300,66 @@ struct Dragging: View {
                 let centerOffset = centerOffset(at: timeline.date)
 
                 ZStack {
-                    // Each side card keeps one stable identity through parked,
-                    // catching, connected, and returning states.
                     ForEach(AttachmentSide.allCases) { side in
-                        DropCard(color: side.color)
-                        .offset(
-                            layout.sideOffset(
-                                side,
-                                toward: attachmentAnchor(
-                                    for: side,
-                                    centerOffset: centerOffset
-                                ),
-                                progress: attachmentProgress(
-                                    for: side,
-                                    at: timeline.date
-                                )
-                            )
+                        let cards = sidePiles[side].cards
+                        let pileOffset = sidePileOffset(
+                            for: side,
+                            centerOffset: centerOffset,
+                            at: timeline.date,
+                            layout: layout
                         )
+
+                        // The container and its cards are one visual pile and
+                        // therefore always share the same animated offset.
+                        DropCard(color: side.color)
+                            .offset(pileOffset)
+
+                        ForEach(Array(cards.enumerated()), id: \.element.id) {
+                            index, card in
+
+                            CenterCard(color: card.color)
+                                .offset(
+                                    cardOffset(
+                                        for: card,
+                                        home: pileOffset,
+                                        movingOffset: centerOffset
+                                    )
+                                )
+                                .gesture(
+                                    dragGesture(
+                                        card: card,
+                                        sourceSide: side,
+                                        home: pileOffset,
+                                        layout: layout
+                                    )
+                                )
+                                .allowsHitTesting(index == cards.count - 1)
+                                .zIndex(card.id == movingCardID ? 10 : 1)
+                        }
                     }
 
-                    CenterCard()
-                        .offset(centerOffset)
-                        .gesture(dragGesture(layout: layout))
-                        .zIndex(1)
+                    ForEach(Array(centerCards.enumerated()), id: \.element.id) {
+                        index, card in
+
+                        CenterCard(color: card.color)
+                            .offset(
+                                    cardOffset(
+                                        for: card,
+                                        home: .zero,
+                                        movingOffset: centerOffset
+                                )
+                            )
+                            .gesture(
+                                dragGesture(
+                                    card: card,
+                                    sourceSide: nil,
+                                    home: .zero,
+                                    layout: layout
+                                )
+                            )
+                            .allowsHitTesting(index == centerCards.count - 1)
+                            .zIndex(card.id == movingCardID ? 10 : 2)
+                    }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .coordinateSpace(name: "DraggingCanvas")
@@ -312,13 +367,24 @@ struct Dragging: View {
         }
     }
 
-    private func dragGesture(layout: InteractionLayout) -> some Gesture {
+    private func dragGesture(
+        card: Card,
+        sourceSide: AttachmentSide?,
+        home: CGSize,
+        layout: InteractionLayout
+    ) -> some Gesture {
         DragGesture(coordinateSpace: .named("DraggingCanvas"))
             .updating($dragTranslation) { value, translation, _ in
                 translation = value.translation
             }
             .onChanged { value in
-                updateDrag(value, layout: layout)
+                updateDrag(
+                    value,
+                    card: card,
+                    sourceSide: sourceSide,
+                    home: home,
+                    layout: layout
+                )
             }
             .onEnded { value in
                 endDrag(value, layout: layout)
@@ -327,25 +393,29 @@ struct Dragging: View {
 
     private func updateDrag(
         _ value: DragGesture.Value,
+        card: Card,
+        sourceSide: AttachmentSide?,
+        home: CGSize,
         layout: InteractionLayout
     ) {
-        if case .idle = interaction { beginDrag() }
+        if case .idle = interaction {
+            beginDrag(card: card, sourceSide: sourceSide, home: home)
+        }
         guard case var .dragging(session) = interaction else { return }
 
         let position = session.origin + value.translation
         let predictedPosition = session.origin + value.predictedEndTranslation
 
         if let attachedSide = session.attachedSide,
-           layout.hasDetached(attachedSide, at: position),
-           !layout.hasReattached(attachedSide, at: predictedPosition) {
-            reactiveAnchor[attachedSide] = position
+           layout.hasDetached(attachedSide, at: position) {
+            sidePiles[attachedSide].reactiveAnchor = position
             session.attachedSide = nil
             session.detachedSide = attachedSide
         }
 
         if let detachedSide = session.detachedSide,
-           layout.hasReattached(detachedSide, at: position)
-            || layout.hasReattached(detachedSide, at: predictedPosition) {
+           layout.hasReattached(detachedSide, at: position) {
+            sidePiles[detachedSide].reactiveAnchor = position
             session.attachedSide = detachedSide
             session.detachedSide = nil
         }
@@ -364,15 +434,34 @@ struct Dragging: View {
         }
 
         if let reactingSide = session.reactingSide {
-            reactiveAnchor[reactingSide] = position
+            sidePiles[reactingSide].reactiveAnchor = position
         }
 
         setInteraction(.dragging(session))
     }
 
-    private func beginDrag() {
-        guard case let .idle(attachedSide) = interaction else { return }
-        let currentOffset = centerOffset(at: .now)
+    private func beginDrag(
+        card: Card,
+        sourceSide: AttachmentSide?,
+        home: CGSize
+    ) {
+        guard case .idle = interaction else { return }
+        let currentOffset = card.id == movingCardID
+            ? centerOffset(at: .now)
+            : home
+
+        // A placed card is now part of its side pile. Starting the next center
+        // card is a fresh copy of the original one-card interaction, so no
+        // attachment state carries over from the previous card.
+        if card.id != movingCardID {
+            for side in AttachmentSide.allCases {
+                sidePiles[side].attachmentMotion = .resting(at: 0)
+            }
+            if let sourceSide {
+                sidePiles[sourceSide].attachmentMotion = .resting(at: 1)
+            }
+            interaction = .idle(sourceSide)
+        }
 
         var transaction = Transaction(animation: nil)
         transaction.isContinuous = true
@@ -381,12 +470,16 @@ struct Dragging: View {
             restingOffset = currentOffset
         }
 
-        interaction = .dragging(
-            DragSession(
-                origin: currentOffset,
-                attachedSide: attachedSide,
-                detachedSide: nil,
-                reactingSide: nil
+        movingCardID = card.id
+        setInteraction(
+            .dragging(
+                DragSession(
+                    cardID: card.id,
+                    origin: currentOffset,
+                    attachedSide: sourceSide,
+                    detachedSide: nil,
+                    reactingSide: nil
+                )
             )
         )
     }
@@ -426,7 +519,7 @@ struct Dragging: View {
         // the side card's real release point before it begins returning home.
         if let attachedSide = session.attachedSide,
            destinationSide != attachedSide {
-            reactiveAnchor[attachedSide] = releasePosition
+            sidePiles[attachedSide].reactiveAnchor = releasePosition
         }
 
         let settlingVelocity = combinedVelocity(
@@ -437,11 +530,22 @@ struct Dragging: View {
             layout: layout
         ).clamped(toMaximumSpeed: Self.maximumThrowSpeed)
 
+        guard let card = moveCard(
+            withID: session.cardID,
+            to: destinationSide
+        ) else {
+            setInteraction(.idle(nil))
+            return
+        }
+
+        let target = destinationSide.map(layout.sideHomeOffset) ?? .zero
+        movingCardID = card.id
+
         settle(
-            to: destinationSide,
+            target: target,
             from: releasePosition,
             velocity: settlingVelocity,
-            layout: layout
+            attachedSide: destinationSide
         )
     }
 
@@ -503,13 +607,11 @@ struct Dragging: View {
     }
 
     private func settle(
-        to destinationSide: AttachmentSide?,
+        target: CGSize,
         from releasePosition: CGSize,
         velocity: CGSize,
-        layout: InteractionLayout
+        attachedSide: AttachmentSide?
     ) {
-        let target = layout.homeOffset(for: destinationSide)
-
         // The release becomes one continuous two-dimensional motion. There is
         // no projected scalar velocity and no implicit straight-line tween.
         var transaction = Transaction(animation: nil)
@@ -525,23 +627,76 @@ struct Dragging: View {
                 bounce: 0.28
             )
         }
-        setInteraction(.idle(destinationSide))
+        setInteraction(.idle(attachedSide))
     }
 
-    private func isConnected(_ side: AttachmentSide) -> Bool {
-        switch interaction {
-        case let .dragging(session):
-            return session.attachedSide == side
-        case let .idle(restingSide):
-            return restingSide == side
+    private func cardOffset(
+        for card: Card,
+        home: CGSize,
+        movingOffset: CGSize
+    ) -> CGSize {
+        card.id == movingCardID ? movingOffset : home
+    }
+
+    private func sidePileOffset(
+        for side: AttachmentSide,
+        centerOffset: CGSize,
+        at date: Date,
+        layout: InteractionLayout
+    ) -> CGSize {
+        layout.sideOffset(
+            side,
+            toward: attachmentAnchor(
+                for: side,
+                centerOffset: centerOffset
+            ),
+            progress: attachmentProgress(for: side, at: date)
+        )
+    }
+
+    private func moveCard(
+        withID id: Card.ID,
+        to destinationSide: AttachmentSide?
+    ) -> Card? {
+        var card: Card?
+
+        if let index = centerCards.firstIndex(where: { $0.id == id }) {
+            card = centerCards.remove(at: index)
+        } else {
+            for side in AttachmentSide.allCases {
+                if let index = sidePiles[side].cards.firstIndex(
+                    where: { $0.id == id }
+                ) {
+                    card = sidePiles[side].cards.remove(at: index)
+                    break
+                }
+            }
         }
+
+        guard let card else { return nil }
+
+        if let destinationSide {
+            sidePiles[destinationSide].cards.append(card)
+        } else {
+            centerCards.append(card)
+        }
+        return card
     }
 
     private func attachmentAnchor(
         for side: AttachmentSide,
         centerOffset: CGSize
     ) -> CGSize {
-        isConnected(side) ? centerOffset : reactiveAnchor[side]
+        let connectedSide: AttachmentSide?
+        switch interaction {
+        case let .dragging(session):
+            connectedSide = session.attachedSide
+        case let .idle(side):
+            connectedSide = side
+        }
+        return connectedSide == side
+            ? centerOffset
+            : sidePiles[side].reactiveAnchor
     }
 
     private func setInteraction(_ newInteraction: InteractionState) {
@@ -555,8 +710,8 @@ struct Dragging: View {
         let date = Date.now
 
         for side in AttachmentSide.allCases {
-            let sample = attachmentMotion[side].sample(at: date)
-            attachmentMotion[side] = SampledSpring(
+            let sample = sidePiles[side].attachmentMotion.sample(at: date)
+            sidePiles[side].attachmentMotion = SampledSpring(
                 start: sample.value,
                 target: movingSide == side ? 1 : 0,
                 velocity: sample.velocity,
@@ -571,7 +726,7 @@ struct Dragging: View {
         for side: AttachmentSide,
         at date: Date
     ) -> CGFloat {
-        attachmentMotion[side].sample(at: date).value
+        sidePiles[side].attachmentMotion.sample(at: date).value
     }
 }
 
