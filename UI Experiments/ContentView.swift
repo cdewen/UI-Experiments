@@ -9,7 +9,34 @@ import SwiftUI
 
 struct ContentView: View {
     var body: some View {
-        ChartView()
+        NavigationStack {
+            List {
+                NavigationLink("Chart") {
+                    ChartView()
+                }
+
+                NavigationLink("Bottom Tabs") {
+                    BottomTabsDemo()
+                }
+
+                NavigationLink("Bumper Plate") {
+                    BumperPlateView()
+                }
+
+                NavigationLink("Charcoal Scribble") {
+                    CharcoalScribbleDemo()
+                }
+
+                NavigationLink("Morphing Menu") {
+                    MorphingMenuDemo()
+                }
+
+                NavigationLink("Dragging") {
+                    Dragging()
+                }
+            }
+            .navigationTitle("UI Experiments")
+        }
     }
 }
 
