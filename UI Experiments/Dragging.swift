@@ -668,14 +668,8 @@ struct Dragging: View {
     }
 
     private func centerRotation(at index: Int, count: Int) -> Double {
-        switch count - index - 1 {
-        case 1:
-            return 6
-        case 2:
-            return -6
-        default:
-            return 0
-        }
+        guard index < count - 1 else { return 0 }
+        return index.isMultiple(of: 2) ? 8 : -8
     }
 
     private func sidePileOffset(
