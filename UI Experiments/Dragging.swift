@@ -23,10 +23,10 @@ private struct DragSession {
 
 private struct Card: Identifiable {
     let id = UUID()
-    let color: Color
+    let imageName: String
 
-    init(_ color: Color) {
-        self.color = color
+    init(_ imageName: String) {
+        self.imageName = imageName
     }
 }
 
@@ -178,20 +178,24 @@ private struct DropCard: View {
 }
 
 private struct CenterCard: View {
-    var color: Color
+    var imageName: String
 
     var body: some View {
-        RoundedRectangle(
-            cornerRadius: max(
-                CardMetrics.outerRadius - CardMetrics.innerPadding,
-                0
+        Image(imageName)
+            .resizable()
+            .scaledToFill()
+            .frame(
+                width: CardMetrics.posterWidth,
+                height: CardMetrics.posterHeight
             )
-        )
-        .fill(color)
-        .frame(
-            width: CardMetrics.posterWidth,
-            height: CardMetrics.posterHeight
-        )
+            .clipShape(
+                RoundedRectangle(
+                    cornerRadius: max(
+                        CardMetrics.outerRadius - CardMetrics.innerPadding,
+                        0
+                    )
+                )
+            )
     }
 }
 
@@ -269,9 +273,25 @@ struct Dragging: View {
 
     // The last card in each array is the card on top of that pile.
     @State private var centerCards = [
-        Card(.orange),
-        Card(.blue),
-        Card(.primary),
+        Card("dune"),
+        Card("matrix"),
+        Card("orange"),
+        Card("psycho"),
+        Card("blade_runner"),
+        Card("fight_club"),
+        Card("2001"),
+        Card("donnie_darko"),
+        Card("nightcrawler"),
+        Card("drive"),
+        Card("se7en"),
+        Card("mulholland_drive"),
+        Card("eyes_wide_shut"),
+        Card("the_shining"),
+        Card("pulp_fiction"),
+        Card("taxi_driver"),
+        Card("memento"),
+        Card("no_country_for_old_men"),
+        Card("ex_machina"),
     ]
     @State private var sidePiles = PerSide(
         left: SidePileState(),
@@ -317,7 +337,7 @@ struct Dragging: View {
                         ForEach(Array(cards.enumerated()), id: \.element.id) {
                             index, card in
 
-                            CenterCard(color: card.color)
+                            CenterCard(imageName: card.imageName)
                                 .offset(
                                     cardOffset(
                                         for: card,
@@ -345,7 +365,7 @@ struct Dragging: View {
                             count: centerCards.count
                         )
 
-                        CenterCard(color: card.color)
+                        CenterCard(imageName: card.imageName)
                             .rotationEffect(.degrees(rotation))
                             .animation(
                                 .spring(duration: 0.35, bounce: 0.2),
