@@ -15,6 +15,12 @@ struct RevenuePoint: Identifiable {
     var id: Date { date }
 }
 
+private struct RenderedRevenuePoint: Identifiable {
+    let id: Int
+    let date: Date
+    let revenue: Double
+}
+
 struct ChartView: View {
     
     @State private var selectedDays = 7
@@ -22,7 +28,7 @@ struct ChartView: View {
     @State private var selectedDate: Date?
 
     private let options = [7, 30, 90]
-    private let animation = Animation.easeOut(duration: 0.15)
+    private let animation = Animation.smooth(duration: 0.4)
     
     private var chartData: [RevenuePoint] {
         let calendar = Calendar.current
@@ -37,6 +43,61 @@ struct ChartView: View {
     
     private var visibleData: [RevenuePoint] {
         Array(chartData.suffix(selectedDays))
+    }
+
+    /// Always draws the line with the same 90 stable points. For shorter ranges,
+    /// the extra points sit directly on the segments between real daily values.
+    private var renderedData: [RenderedRevenuePoint] {
+        guard visibleData.count > 1 else {
+            return visibleData.enumerated().map { index, point in
+                RenderedRevenuePoint(
+                    id: index,
+                    date: point.date,
+                    revenue: Double(point.revenue)
+                )
+            }
+        }
+
+        let renderedPointCount = revenue.count
+        let lastRenderedIndex = renderedPointCount - 1
+        let lastVisibleIndex = visibleData.count - 1
+
+        // Give every real day an exact slot so sharp corners are preserved.
+        let anchorSlots = visibleData.indices.map { index in
+            Int(
+                (Double(index) * Double(lastRenderedIndex) / Double(lastVisibleIndex))
+                    .rounded()
+            )
+        }
+
+        return (0..<renderedPointCount).map { slot in
+            let upperAnchor = anchorSlots.firstIndex(where: { $0 >= slot }) ?? lastVisibleIndex
+            let lowerAnchor = max(upperAnchor - 1, 0)
+
+            if anchorSlots[upperAnchor] == slot || lowerAnchor == upperAnchor {
+                let point = visibleData[upperAnchor]
+                return RenderedRevenuePoint(
+                    id: slot,
+                    date: point.date,
+                    revenue: Double(point.revenue)
+                )
+            }
+
+            let lowerPoint = visibleData[lowerAnchor]
+            let upperPoint = visibleData[upperAnchor]
+            let lowerSlot = anchorSlots[lowerAnchor]
+            let upperSlot = anchorSlots[upperAnchor]
+            let progress = Double(slot - lowerSlot) / Double(upperSlot - lowerSlot)
+
+            let dateInterval = upperPoint.date.timeIntervalSince(lowerPoint.date)
+            let revenueDelta = Double(upperPoint.revenue - lowerPoint.revenue)
+
+            return RenderedRevenuePoint(
+                id: slot,
+                date: lowerPoint.date.addingTimeInterval(dateInterval * progress),
+                revenue: Double(lowerPoint.revenue) + revenueDelta * progress
+            )
+        }
     }
 
     private var totalVisibleRevenue: Int {
@@ -121,40 +182,50 @@ struct ChartView: View {
                 }
             }
             
-            ZStack {
-                Group {
-                    Chart(visibleData) { point in
-                            LineMark(
-                                x: .value("Date", point.date),
-                                y: .value("Revenue", point.revenue)
-                            )
+            VStack(spacing: 4) {
+                Chart {
+                    ForEach(renderedData) { point in
+                        LineMark(
+                            x: .value("Date", point.date),
+                            y: .value("Revenue", point.revenue)
+                        )
 
-                            .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-                        
-                        if let snappedSelectedDate {
-                            RuleMark(x: .value("Selected Date", snappedSelectedDate))
-                                .foregroundStyle(.secondary)
-                                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
-                        }
+                        .lineStyle(StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                     }
-                    .foregroundStyle(.green)
-                    .chartXScale(domain: visibleXDomain)
-                    .chartYScale(domain: .automatic(includesZero: false))
-                    .chartYAxis(.hidden)
-                    .chartXAxis {
-                        AxisMarks(values: [visibleXDomain.lowerBound, visibleXDomain.upperBound]) { value in
-                            AxisValueLabel(
-                                format: .dateTime.month(.abbreviated).day(),
-                                anchor: value.index == 0 ? .topLeading : .topTrailing
-                            )
-                        }
+
+                    if let snappedSelectedDate {
+                        RuleMark(x: .value("Selected Date", snappedSelectedDate))
+                            .foregroundStyle(.secondary)
+                            .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                     }
-                    .chartXSelection(value: $selectedDate)
-                    .frame(width: 300, height: 150)
                 }
-                .id(selectedDays)
-                .transition(.opacity)
+                .foregroundStyle(.green)
+                .chartXScale(domain: visibleXDomain)
+                .chartYScale(domain: .automatic(includesZero: false))
+                .chartYAxis(.hidden)
+                .chartXAxis(.hidden)
+                .chartXSelection(value: $selectedDate)
+                .frame(height: 128)
+
+                HStack(spacing: 0) {
+                    ZStack(alignment: .leading) {
+                        Text(visibleXDomain.lowerBound, format: .dateTime.month(.abbreviated).day())
+                            .id(visibleXDomain.lowerBound)
+                            .transition(.blurReplace)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    ZStack(alignment: .trailing) {
+                        Text(visibleXDomain.upperBound, format: .dateTime.month(.abbreviated).day())
+                            .id(visibleXDomain.upperBound)
+                            .transition(.blurReplace)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
+            .frame(width: 300, height: 150)
             
             Divider()
             
