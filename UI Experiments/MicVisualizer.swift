@@ -129,7 +129,9 @@ struct MicVisualizer: View {
 private nonisolated struct SiriTuning: Equatable, Sendable {
     var sensitivityDB: Float = 0
     var peakCompression: Float = 0
-    var noiseGateDB: Float = -80
+    // Keep ordinary room tone from holding the visualizer open. Typical close
+    // speech is comfortably above this while an iPhone's ambient floor is not.
+    var noiseGateDB: Float = -56
 
     var peakHeight: Float = 0.54
     var colorSpread: Float = 3.0
@@ -653,7 +655,14 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
         var squareMean: Float = 0
         vDSP_measqv(input, 1, &squareMean, vDSP_Length(fftSize))
         let overallRMS = sqrt(max(0, squareMean))
-        let gate = noiseGateAmount(overallRMS, tuning: currentTuning)
+        let inputDB = 20 * log10(max(overallRMS, 0.000_000_1)) + currentTuning.sensitivityDB
+        let gate = noiseGateAmount(inputDB, thresholdDB: currentTuning.noiseGateDB)
+        // Drive the wake envelope from RMS rather than the averaged FFT bins.
+        // This leaves a useful amount of headroom between quiet speech and loud
+        // speech instead of letting broadband room noise nearly saturate it.
+        let vocalRange = max(12, -18 - currentTuning.noiseGateDB)
+        let vocalLevel = min(1, max(0, (inputDB - currentTuning.noiseGateDB) / vocalRange))
+        let shapedLevel = pow(vocalLevel, 0.78) * gate
         let low = band(60, 320)
         let mid = band(320, 1_600)
         let high = band(1_600, 6_000)
@@ -661,7 +670,7 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
             low: response(low) * gate,
             mid: response(mid) * gate,
             high: response(high) * gate,
-            level: response((low + mid + high) * 0.65) * gate
+            level: shapedLevel
         )
 
         lock.withLock {
@@ -670,10 +679,9 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
         }
     }
 
-    private func noiseGateAmount(_ amplitude: Float, tuning: SiriTuning) -> Float {
-        let decibels = 20 * log10(max(amplitude, 0.000_000_1))
+    private func noiseGateAmount(_ decibels: Float, thresholdDB: Float) -> Float {
         // An 8 dB knee prevents adjacent buffers from snapping fully open/closed.
-        let normalized = min(1, max(0, (decibels - (tuning.noiseGateDB - 4)) / 8))
+        let normalized = min(1, max(0, (decibels - (thresholdDB - 4)) / 8))
         return normalized * normalized * (3 - 2 * normalized)
     }
 
@@ -893,7 +901,9 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
 
             // Integrating phase keeps it monotonic. Audio can no longer change its
             // direction or make a speed adjustment jump to another point in the wave.
-            driftPhase += delta * tuning.motionSpeed
+            // A nearly still idle state makes the onset of speech legible even
+            // before the wave reaches its full height.
+            driftPhase += delta * tuning.motionSpeed * (0.06 + 0.94 * wake)
             if driftPhase > 6_283.185 { driftPhase -= 6_283.185 }
         }
 
@@ -1031,7 +1041,7 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         float screenY = p.y;
         p /= 0.62;
 
-        float idleBreath = 0.030 + 0.016 * sin(time * 0.9) * sin(time * 0.41 + 1.0);
+        float idleBreath = 0.012 + 0.005 * sin(time * 0.65) * sin(time * 0.31 + 1.0);
         float activeAmplitude = (0.20 + 0.34 * low) * (u.tuningMotion.x / 0.54);
         float amplitude = mix(idleBreath, activeAmplitude, wake) * presence;
         float activeSpread = (2.2 + 1.6 * high + 0.6 * mid) * (u.tuningMotion.y / 3.0);
