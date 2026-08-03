@@ -11,6 +11,14 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink("Mic Visualizer") {
+                    MicVisualizer()
+                }
+
+                NavigationLink("Activity Wheel") {
+                    ActivityWheelView()
+                }
+
                 NavigationLink("Chart") {
                     ChartView()
                 }
