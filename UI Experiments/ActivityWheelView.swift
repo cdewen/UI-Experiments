@@ -24,7 +24,7 @@ struct ActivityWheelView: View {
             let effectTuning = tuning
 
             ZStack(alignment: .trailing) {
-                Color(uiColor: .systemBackground)
+                ActivityWheelPalette.background
                     .ignoresSafeArea()
 
                 ScrollView(.vertical) {
@@ -103,6 +103,7 @@ struct ActivityWheelView: View {
             .fontDesign(.rounded)
             .fontWeight(.semibold)
             .buttonStyle(.borderedProminent)
+            .tint(.black)
             .buttonBorderShape(.capsule)
             .buttonSizing(.flexible)
             .padding()
@@ -147,31 +148,37 @@ private struct ActivityWheelRow: View {
     let tuning: ActivityWheelTuning
 
     var body: some View {
-        HStack {
+        HStack(spacing: 4) {
             Text(activity.title)
-                .foregroundStyle(isSelected ? .black : .secondary)
+                .foregroundStyle(
+                    isSelected ? Color.black : ActivityWheelPalette.unselectedText
+                )
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .overlay {
                     Capsule()
                         .stroke(.quaternary, lineWidth: isSelected ? 1 : 0)
                 }
+                .offset(x: isSelected ? -12 : 0)
             
             Image(systemName: activity.symbol)
                 .foregroundStyle(activity.tint)
                 .font(Font.system(size: 22))
                 .frame(width: 64, height: 49)
+                .background(
+                    isSelected
+                        ? activity.tint.opacity(0.15)
+                        : ActivityWheelPalette.unselectedIconCapsule,
+                    in: .capsule
+                )
                 .overlay {
                     Capsule()
                         .stroke(activity.tint, lineWidth: isSelected ? 2 : 0)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? activity.tint.opacity(0.15) : .gray.opacity(0.1))
-                        )
                 }
             
         }
         .font(Font.system(size: 18, weight: .semibold, design: .rounded))
+        .animation(.smooth(duration: 0.15), value: isSelected)
     }
 }
 
@@ -189,7 +196,7 @@ private struct ActivityWheelTracks: View {
                     tuning: tuning
                 )
                 .stroke(
-                    Color.primary.opacity(tuning.edgeOpacity),
+                    ActivityWheelPalette.arch.opacity(tuning.edgeOpacity),
                     style: StrokeStyle(
                         lineWidth: tuning.lineWidth,
                         lineCap: .round
@@ -232,7 +239,7 @@ private struct CenterMarker: View {
                 arrowDepth: tuning.markerArrowDepth,
                 cornerRadius: tuning.markerCornerRadius
             )
-                .fill(.primary)
+                .fill(.black)
                 .frame(width: tuning.markerWidth, height: tuning.markerHeight)
                 .position(
                     x: markerX,
@@ -291,6 +298,29 @@ private struct LeftArrowRectangle: Shape {
         path.closeSubpath()
         return path
     }
+}
+
+private enum ActivityWheelPalette {
+    static let background = Color(
+        red: 242.0 / 255.0,
+        green: 242.0 / 255.0,
+        blue: 242.0 / 255.0
+    )
+    static let unselectedText = Color(
+        red: 153.0 / 255.0,
+        green: 153.0 / 255.0,
+        blue: 153.0 / 255.0
+    )
+    static let unselectedIconCapsule = Color(
+        red: 235.0 / 255.0,
+        green: 235.0 / 255.0,
+        blue: 236.0 / 255.0
+    )
+    static let arch = Color(
+        red: 216.0 / 255.0,
+        green: 216.0 / 255.0,
+        blue: 216.0 / 255.0
+    )
 }
 
 private extension CGPoint {
@@ -438,7 +468,7 @@ private struct ActivityWheelTuning: Equatable, Sendable {
     var maximumRotation: CGFloat = 30
     var rotationEdgeClearance: CGFloat = 0
     var lineWidth: CGFloat = 3
-    var edgeOpacity: CGFloat = 0.16
+    var edgeOpacity: CGFloat = 1
     var guideOpacity: CGFloat = 0.25
     var markerWidth: CGFloat = 48
     var markerHeight: CGFloat = 20
