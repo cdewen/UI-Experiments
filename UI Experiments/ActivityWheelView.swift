@@ -3,9 +3,19 @@ import SwiftUI
 struct ActivityWheelView: View {
     @State private var tuning = ActivityWheelTuning()
     @State private var isShowingTuning = false
-    @State private var centeredActivityID: Activity.ID?
+    @State private var centeredActivityID: LoopingActivity.ID?
 
     private let activities = Activity.sampleData
+    private static let loopCycleCount = 21
+    private static let middleLoopCycle = loopCycleCount / 2
+
+    private var loopingActivities: [LoopingActivity] {
+        (0..<Self.loopCycleCount).flatMap { cycle in
+            activities.map { activity in
+                LoopingActivity(cycle: cycle, activity: activity)
+            }
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -19,10 +29,10 @@ struct ActivityWheelView: View {
 
                 ScrollView(.vertical) {
                     LazyVStack(spacing: tuning.rowSpacing) {
-                        ForEach(activities) { activity in
+                        ForEach(loopingActivities) { item in
                             ActivityWheelRow(
-                                activity: activity,
-                                isSelected: centeredActivityID == activity.id,
+                                activity: item.activity,
+                                isSelected: centeredActivityID == item.id,
                                 tuning: tuning
                             )
                                 .frame(height: tuning.rowHeight)
@@ -50,7 +60,7 @@ struct ActivityWheelView: View {
                                 }
                                 .frame(maxWidth: .infinity, alignment: .trailing)
                                 .padding(.trailing, tuning.edgeInset + tuning.itemTrackInset)
-                                .id(activity.id)
+                                .id(item.id)
                         }
                     }
                     .scrollTargetLayout()
@@ -66,7 +76,13 @@ struct ActivityWheelView: View {
                 .task {
                     guard centeredActivityID == nil else { return }
                     await Task.yield()
-                    centeredActivityID = "Cycling"
+                    centeredActivityID = LoopingActivity.ID(
+                        cycle: Self.middleLoopCycle,
+                        activityID: "Cycling"
+                    )
+                }
+                .onChange(of: centeredActivityID) { _, newID in
+                    recenterLoopIfNeeded(newID)
                 }
 
                 ActivityWheelTracks(tuning: tuning)
@@ -76,7 +92,7 @@ struct ActivityWheelView: View {
                     .allowsHitTesting(false)
             }
         }
-        .navigationTitle("Selected Activity")
+        .navigationTitle("Select Activity")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaBar(edge: .bottom) {
             Button("Log") {
@@ -97,6 +113,32 @@ struct ActivityWheelView: View {
                 .presentationDragIndicator(.visible)
         }
     }
+
+    private func recenterLoopIfNeeded(_ id: LoopingActivity.ID?) {
+        guard let id,
+              id.cycle <= 2 || id.cycle >= Self.loopCycleCount - 3
+        else { return }
+
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            centeredActivityID = LoopingActivity.ID(
+                cycle: Self.middleLoopCycle,
+                activityID: id.activityID
+            )
+        }
+    }
+}
+
+private struct LoopingActivity: Identifiable {
+    struct ID: Hashable, Sendable {
+        let cycle: Int
+        let activityID: Activity.ID
+    }
+
+    let cycle: Int
+    let activity: Activity
+    var id: ID { ID(cycle: cycle, activityID: activity.id) }
 }
 
 private struct ActivityWheelRow: View {
@@ -402,7 +444,7 @@ private struct ActivityWheelTuning: Equatable, Sendable {
     var markerHeight: CGFloat = 20
     var markerCornerRadius: CGFloat = 8
     var markerArrowDepth: CGFloat = 12
-    var showsItemGuide = true
+    var showsItemGuide = false
 }
 
 private struct ActivityWheelTuningSheet: View {
