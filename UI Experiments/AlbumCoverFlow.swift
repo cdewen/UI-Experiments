@@ -1,5 +1,5 @@
 //
-//  CoverFlow.swift
+//  AlbumCoverFlow.swift
 //
 //  A SwiftUI reconstruction of the album carousel in the reference video.
 //  Every constant marked "Measured" was read off the 613 extracted frames;
@@ -303,7 +303,7 @@ private struct CoverFlowTuningView: View {
 
 // MARK: - Screen
 
-struct AlbumView: View {
+struct AlbumCoverFlowView: View {
     @State private var focusedIndex = Album.library.count / 2
     @State private var settings = CoverFlowSettings.default
     @State private var isShowingTuning = false
@@ -367,6 +367,6 @@ struct AlbumView: View {
 
 #Preview(traits: .landscapeLeft) {
     NavigationStack {
-        AlbumView()
+        AlbumCoverFlowView()
     }
 }

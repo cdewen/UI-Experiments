@@ -26,12 +26,12 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
-                NavigationLink("Looks") {
-                    LooksView()
+                NavigationLink("Lookbook Gallery") {
+                    LookbookGalleryView()
                 }
 
-                NavigationLink("Wallpaper Grid") {
-                    WallpaperGrid(items: wallpapers)
+                NavigationLink("Wallpaper Gallery") {
+                    WallpaperGalleryView(items: wallpapers)
                 }
 
                 NavigationLink("Mic Visualizer") {
@@ -42,12 +42,12 @@ struct ContentView: View {
                     ActivityWheelView()
                 }
 
-                NavigationLink("Chart") {
-                    ChartView()
+                NavigationLink("Revenue Chart") {
+                    RevenueChartView()
                 }
 
-                NavigationLink("Album Scroll") {
-                    AlbumView()
+                NavigationLink("Album Cover Flow") {
+                    AlbumCoverFlowView()
                 }
 
                 NavigationLink("Bottom Tabs") {
@@ -66,16 +66,16 @@ struct ContentView: View {
                     CharcoalScribbleDemo()
                 }
 
-                NavigationLink("Morphing Menu") {
-                    MorphingMenuDemo()
+                NavigationLink("Morphing Attachment Picker") {
+                    MorphingAttachmentPickerView()
                 }
 
-                NavigationLink("Dragging") {
-                    Dragging()
+                NavigationLink("Movie Card Sorting") {
+                    MovieCardSortingView()
                 }
 
-                NavigationLink("Bevel Components") {
-                    ModalView()
+                NavigationLink("Activity Status Picker") {
+                    ActivityStatusPickerView()
                 }
             }
             .navigationTitle("UI Experiments")

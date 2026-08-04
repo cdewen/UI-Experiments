@@ -271,12 +271,12 @@ private struct PerSide<Value> {
 // Unlike an implicit CGSize animation, this preserves the release velocity on
 // each axis. The card can continue travelling away from its target before the
 // spring curves it back, instead of immediately snapping onto a straight line.
-struct Dragging: View {
+struct MovieCardSortingView: View {
     private static let maximumThrowSpeed: CGFloat = 2_500
     private static let sideReactionDuration: TimeInterval = 0.32
 
     // The last card in each array is the card on top of that pile.
-    @State private var centerCards = Dragging.makeCards()
+    @State private var centerCards = MovieCardSortingView.makeCards()
     @State private var sidePiles = PerSide(
         left: SidePileState(),
         right: SidePileState()
@@ -339,7 +339,7 @@ struct Dragging: View {
                                     )
                                 )
                                 .allowsHitTesting(index == cards.count - 1)
-                                .zIndex(card.id == movingCardID ? 10 : 1)
+                                .zIndex(isDragging(card) ? 10 : 1)
                         }
                     }
 
@@ -372,7 +372,7 @@ struct Dragging: View {
                                 )
                             )
                             .allowsHitTesting(index == centerCards.count - 1)
-                            .zIndex(card.id == movingCardID ? 10 : 2)
+                            .zIndex(card.id == movingCardID ? 10 : 4)
                     }
 
                     if centerCards.isEmpty {
@@ -663,6 +663,11 @@ struct Dragging: View {
         card.id == movingCardID ? movingOffset : home
     }
 
+    private func isDragging(_ card: Card) -> Bool {
+        guard case let .dragging(session) = interaction else { return false }
+        return session.cardID == card.id
+    }
+
     private func centerRotation(at index: Int, count: Int) -> Double {
         guard index < count - 1 else { return 0 }
         return index.isMultiple(of: 2) ? 8 : -8
@@ -814,5 +819,5 @@ private extension CGSize {
 }
 
 #Preview {
-    Dragging()
+    MovieCardSortingView()
 }

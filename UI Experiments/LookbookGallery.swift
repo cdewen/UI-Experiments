@@ -1,5 +1,5 @@
 //
-//  LooksView.swift
+//  LookbookGallery.swift
 //  UI Experiments
 //
 //  Created by Carter Ewen on 6/2/25.
@@ -23,7 +23,7 @@ private struct LookFrames: PreferenceKey {
     }
 }
 
-struct LooksView: View {
+struct LookbookGalleryView: View {
     @State private var scale: CGFloat = 2
     @State private var gestureStartScale: CGFloat = 2
     @State private var selectedIndex: Int?
@@ -338,6 +338,6 @@ private extension CGRect {
 
 #Preview {
     NavigationStack {
-        LooksView()
+    LookbookGalleryView()
     }
 }

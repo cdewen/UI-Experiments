@@ -1,5 +1,5 @@
 //
-//  Chart.swift
+//  RevenueChart.swift
 //  UI Experiments
 //
 //  Created by Carter Ewen on 5/6/26.
@@ -21,7 +21,7 @@ private struct RenderedRevenuePoint: Identifiable {
     let revenue: Double
 }
 
-struct ChartView: View {
+struct RevenueChartView: View {
     
     @State private var selectedDays = 7
     @State private var isExpanded = false
@@ -255,7 +255,7 @@ struct ChartView: View {
 }
 
 #Preview {
-    ChartView()
+    RevenueChartView()
 }
 
 let revenue: [Int] = [

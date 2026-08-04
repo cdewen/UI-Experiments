@@ -1,5 +1,5 @@
 //
-//  DragImages.swift
+//  WallpaperGallery.swift
 //  UI Experiments
 //
 //  Created by Carter Ewen on 8/4/26.
@@ -94,7 +94,7 @@ private struct CellRects: PreferenceKey {
 
 // MARK: - Screen
 
-struct WallpaperGrid: View {
+struct WallpaperGalleryView: View {
 
     let items: [Wallpaper]
 
@@ -396,7 +396,7 @@ private struct Thumbnail: View {
 
 #Preview {
     NavigationStack {
-        WallpaperGrid(items: [
+        WallpaperGalleryView(items: [
             Wallpaper(id: 1, color: Color(red: 0.95, green: 0.28, blue: 0.31)),
             Wallpaper(id: 2, color: Color(red: 0.98, green: 0.55, blue: 0.22)),
             Wallpaper(id: 3, color: Color(red: 0.98, green: 0.78, blue: 0.25)),
