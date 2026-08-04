@@ -23,6 +23,10 @@ struct ContentView: View {
                     ChartView()
                 }
 
+                NavigationLink("Album Scroll") {
+                    AlbumView()
+                }
+
                 NavigationLink("Bottom Tabs") {
                     BottomTabsDemo()
                 }
