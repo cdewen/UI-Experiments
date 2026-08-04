@@ -31,6 +31,8 @@ struct LooksView: View {
     @State private var transitionProgress: CGFloat = 0
     @State private var isHeroVisible = false
     @State private var isPagerVisible = false
+    @State private var dismissDrag: CGSize = .zero
+    @State private var isDraggingToDismiss = false
     @GestureState private var isPinching = false
     @Environment(\.dismiss) private var dismiss
 
@@ -46,13 +48,14 @@ struct LooksView: View {
         response: 0.29,
         dampingFraction: 0.98
     )
-    private let closeAnimation = Animation.spring(
-        response: 0.25,
-        dampingFraction: 0.98
-    )
+    private let closeAnimation = Motion.dismiss
 
     private func clamp(_ value: CGFloat) -> CGFloat {
         min(max(value, 2), 6)
+    }
+
+    private var gridOpacity: Double {
+        1 - min(1, Double(transitionProgress) * Motion.gridFadeMultiplier)
     }
 
     private var magnify: some Gesture {
@@ -73,7 +76,7 @@ struct LooksView: View {
         GeometryReader { proxy in
             ZStack {
                 grid
-                    .opacity(1 - transitionProgress)
+                    .opacity(gridOpacity)
                     .allowsHitTesting(selectedIndex == nil)
 
                 if selectedIndex != nil {
@@ -159,10 +162,6 @@ struct LooksView: View {
 
     private var detail: some View {
         ZStack {
-            Color(.systemBackground)
-                .ignoresSafeArea()
-                .opacity(transitionProgress)
-
             VStack {
                 TabView(selection: $pageIndex) {
                     ForEach(allImages.indices, id: \.self) { index in
@@ -173,6 +172,7 @@ struct LooksView: View {
                     }
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .background(Color.clear)
                 .opacity(isPagerVisible ? 1 : 0)
                 .anchorPreference(key: LookFrames.self, value: .bounds) {
                     [.detail: $0]
@@ -195,15 +195,7 @@ struct LooksView: View {
             }
         }
         .contentShape(Rectangle())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 20)
-                .onEnded { value in
-                    let isVertical = value.translation.height > abs(value.translation.width)
-                    if isVertical && value.translation.height > 150 {
-                        closeDetail()
-                    }
-                }
-        )
+        .simultaneousGesture(dismissGesture)
     }
 
     @ViewBuilder
@@ -217,12 +209,18 @@ struct LooksView: View {
             let source = proxy[sourceAnchor]
             let target = proxy[targetAnchor]
             let rect = source.lerp(to: target, progress: transitionProgress)
+            let pull = max(0, dismissDrag.height)
+            let dragScale = 1 - pull / Motion.dragScaleDivisor
 
             Image(allImages[selectedIndex])
                 .resizable()
                 .scaledToFit()
                 .frame(width: rect.width, height: rect.height)
-                .position(x: rect.midX, y: rect.midY)
+                .scaleEffect(dragScale)
+                .position(
+                    x: rect.midX + dismissDrag.width,
+                    y: rect.midY + dismissDrag.height
+                )
                 .opacity(isHeroVisible ? 1 : 0)
                 .allowsHitTesting(false)
         }
@@ -234,6 +232,8 @@ struct LooksView: View {
         transitionProgress = 0
         isHeroVisible = true
         isPagerVisible = false
+        dismissDrag = .zero
+        isDraggingToDismiss = false
 
         withAnimation(openAnimation) {
             transitionProgress = 1
@@ -258,6 +258,7 @@ struct LooksView: View {
         }
 
         withAnimation(closeAnimation) {
+            dismissDrag = .zero
             transitionProgress = 0
         } completion: {
             var transaction = Transaction()
@@ -265,8 +266,62 @@ struct LooksView: View {
             withTransaction(transaction) {
                 selectedIndex = nil
                 isHeroVisible = false
+                isDraggingToDismiss = false
             }
         }
+    }
+
+    private var dismissGesture: some Gesture {
+        DragGesture(minimumDistance: Motion.dragMinimumDistance)
+            .onChanged { value in
+                let isDownward = value.translation.height > 0
+                let isVertical = value.translation.height > abs(value.translation.width)
+
+                guard isDraggingToDismiss || (isDownward && isVertical) else {
+                    return
+                }
+
+                if !isDraggingToDismiss {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        isDraggingToDismiss = true
+                        isPagerVisible = false
+                        isHeroVisible = true
+                    }
+                }
+
+                dismissDrag = value.translation
+                let reveal = max(
+                    0,
+                    value.translation.height - Motion.revealDeadZone
+                ) / Motion.revealDistance
+                transitionProgress = 1 - min(1, reveal)
+            }
+            .onEnded { value in
+                guard isDraggingToDismiss else { return }
+
+                let commit = value.translation.height > Motion.commitDistance
+                    || value.predictedEndTranslation.height > Motion.predictedCommitDistance
+
+                withAnimation(closeAnimation) {
+                    dismissDrag = .zero
+                    transitionProgress = commit ? 0 : 1
+                } completion: {
+                    var transaction = Transaction()
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) {
+                        isDraggingToDismiss = false
+                        if commit {
+                            selectedIndex = nil
+                            isHeroVisible = false
+                        } else {
+                            isHeroVisible = false
+                            isPagerVisible = true
+                        }
+                    }
+                }
+            }
     }
 }
 
