@@ -61,9 +61,9 @@ enum Motion {
 
 private enum Layout {
     static let columnCount = 3
-    static let columnSpacing: CGFloat = 17
-    static let rowSpacing: CGFloat = 20
-    static let gridPadding: CGFloat = 8
+    static let columnSpacing: CGFloat = 42
+    static let rowSpacing: CGFloat = 16
+    static let gridPadding: CGFloat = 24
     static let detailHorizontalPadding: CGFloat = 58
 }
 
@@ -104,11 +104,17 @@ struct WallpaperGrid: View {
     @State private var heroCentre: CGPoint?
     @State private var cellRects: [Wallpaper.ID: CGRect] = [:]
     @State private var drag: CGSize = .zero
+    @State private var isShowingGridSettings = false
+    @State private var columnSpacing = Layout.columnSpacing
+    @State private var rowSpacing = Layout.rowSpacing
+    @State private var gridPadding = Layout.gridPadding
 
-    private let columns = Array(
-        repeating: GridItem(.flexible(), spacing: Layout.columnSpacing),
-        count: Layout.columnCount
-    )
+    private var columns: [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(), spacing: columnSpacing),
+            count: Layout.columnCount
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -135,6 +141,23 @@ struct WallpaperGrid: View {
                         .opacity(t)
                 }
             }
+
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    isShowingGridSettings = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                }
+                .accessibilityLabel("Grid settings")
+            }
+        }
+        .sheet(isPresented: $isShowingGridSettings) {
+            GridSettingsSheet(
+                gridPadding: $gridPadding,
+                columnSpacing: $columnSpacing,
+                rowSpacing: $rowSpacing
+            )
+            .presentationDetents([.medium])
         }
     }
 
@@ -142,7 +165,7 @@ struct WallpaperGrid: View {
 
     private var gridLayer: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: Layout.rowSpacing) {
+            LazyVGrid(columns: columns, spacing: rowSpacing) {
                 ForEach(items) { item in
                     Thumbnail(item: item)
                         .aspectRatio(Motion.thumbAspect, contentMode: .fit)
@@ -167,7 +190,7 @@ struct WallpaperGrid: View {
                         .onTapGesture { open(item) }
                 }
             }
-            .padding(.horizontal, Layout.gridPadding)
+            .padding(.horizontal, gridPadding)
         }
         .opacity(1 - min(1, t * Motion.gridFadeMultiplier))
         .allowsHitTesting(t == 0)
@@ -242,6 +265,68 @@ struct WallpaperGrid: View {
                     }
                 }
             }
+    }
+}
+
+// MARK: - Grid settings
+
+private struct GridSettingsSheet: View {
+    @Binding var gridPadding: CGFloat
+    @Binding var columnSpacing: CGFloat
+    @Binding var rowSpacing: CGFloat
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                spacingControl(
+                    title: "Side padding",
+                    value: $gridPadding,
+                    range: 0...64
+                )
+                spacingControl(
+                    title: "Between columns",
+                    value: $columnSpacing,
+                    range: 0...64
+                )
+                spacingControl(
+                    title: "Between rows",
+                    value: $rowSpacing,
+                    range: 0...64
+                )
+
+                Button("Reset to 16 / 24 / 8") {
+                    gridPadding = Layout.gridPadding
+                    columnSpacing = Layout.columnSpacing
+                    rowSpacing = Layout.rowSpacing
+                }
+            }
+            .navigationTitle("Grid spacing")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func spacingControl(
+        title: String,
+        value: Binding<CGFloat>,
+        range: ClosedRange<CGFloat>
+    ) -> some View {
+        Section {
+            Slider(value: value, in: range, step: 1)
+        } header: {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int(value.wrappedValue)) pt")
+                    .monospacedDigit()
+            }
+        }
     }
 }
 
