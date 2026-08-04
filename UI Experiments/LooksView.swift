@@ -7,18 +7,49 @@
 
 import SwiftUI
 
-private struct PhotoSelection: Identifiable {
-    let id: Int
+private enum LookFrameID: Hashable {
+    case thumbnail(Int)
+    case detail
+}
+
+private struct LookFrames: PreferenceKey {
+    static var defaultValue: [LookFrameID: Anchor<CGRect>] = [:]
+
+    static func reduce(
+        value: inout [LookFrameID: Anchor<CGRect>],
+        nextValue: () -> [LookFrameID: Anchor<CGRect>]
+    ) {
+        value.merge(nextValue()) { _, new in new }
+    }
 }
 
 struct LooksView: View {
-    @State private var scale: CGFloat = 2               // 2–6 columns
+    @State private var scale: CGFloat = 2
     @State private var gestureStartScale: CGFloat = 2
-    @State private var selectedPhoto: PhotoSelection?
+    @State private var selectedIndex: Int?
+    @State private var pageIndex = 0
+    @State private var transitionProgress: CGFloat = 0
+    @State private var isHeroVisible = false
+    @State private var isPagerVisible = false
     @GestureState private var isPinching = false
     @Environment(\.dismiss) private var dismiss
 
     private let sensitivity: CGFloat = 2.2
+    private let allImages = (1...13).map { "img\($0)" }
+    private let captions = [
+        "Prada Cotton Shirt, Edward Cummings Circle Window Jeans in Indigo Blue Wash",
+        "Balenciaga B-Logo Denim Jacket, Made up designer pants",
+        "Bottega Veneta Intrecciato Pouch, Sick ass pants"
+    ]
+
+    private let openAnimation = Animation.spring(
+        response: 0.29,
+        dampingFraction: 0.98
+    )
+    private let closeAnimation = Animation.spring(
+        response: 0.25,
+        dampingFraction: 0.98
+    )
 
     private func clamp(_ value: CGFloat) -> CGFloat {
         min(max(value, 2), 6)
@@ -37,110 +68,121 @@ struct LooksView: View {
                 gestureStartScale = scale
             }
     }
-    
-    private let allImages = (1...13).map { "img\($0)" }
-
 
     var body: some View {
+        GeometryReader { proxy in
+            ZStack {
+                grid
+                    .opacity(1 - transitionProgress)
+                    .allowsHitTesting(selectedIndex == nil)
+
+                if selectedIndex != nil {
+                    detail
+                }
+            }
+            .overlayPreferenceValue(LookFrames.self) { frames in
+                heroLayer(frames: frames, proxy: proxy)
+            }
+        }
+        .toolbar { toolbarContent }
+        .navigationBarBackButtonHidden(true)
+        .onChange(of: pageIndex) { _, newIndex in
+            guard selectedIndex != nil else { return }
+            selectedIndex = newIndex
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        if selectedIndex == nil {
+            ToolbarItemGroup(placement: .topBarLeading) {
+                HStack {
+                    Text("Looks")
+                        .padding(.vertical)
+                        .padding(.leading)
+
+                    Button("Items") {
+                        dismiss()
+                    }
+                    .foregroundStyle(.gray)
+                    .padding()
+                    .buttonStyle(.plain)
+                }
+                .fixedSize(horizontal: true, vertical: true)
+                .font(.subheadline)
+                .fontDesign(.serif)
+            }
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                Button(action: closeDetail) {
+                    Image(systemName: "xmark")
+                        .foregroundStyle(.black)
+                }
+            }
+        }
+    }
+
+    private var grid: some View {
         let columns = Array(repeating: GridItem(.flexible()), count: Int(scale))
+
+        return ScrollViewReader { scrollProxy in
             ScrollView(showsIndicators: false) {
                 LazyVGrid(columns: columns) {
                     ForEach(allImages.indices, id: \.self) { index in
                         Image(allImages[index])
                             .resizable()
                             .scaledToFill()
-                            .aspectRatio(1/3, contentMode: .fit)
+                            .aspectRatio(1 / 3, contentMode: .fit)
                             .clipped()
-                            .onTapGesture {
-                                selectedPhoto = PhotoSelection(id: index)
+                            .opacity(selectedIndex == index ? 0 : 1)
+                            .anchorPreference(
+                                key: LookFrames.self,
+                                value: .bounds
+                            ) {
+                                [.thumbnail(index): $0]
                             }
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture { openDetail(at: index) }
                     }
                 }
                 .padding(.horizontal)
             }
-            .scrollDisabled(isPinching)
+            .scrollDisabled(isPinching || selectedIndex != nil)
             .highPriorityGesture(magnify)
-            .fullScreenCover(item: $selectedPhoto) { selection in
-                PhotoSheet(startIndex: selection.id, images: allImages)
+            .onChange(of: pageIndex) { _, newIndex in
+                guard selectedIndex != nil else { return }
+                scrollProxy.scrollTo(newIndex, anchor: .center)
             }
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    HStack() {
-                        Text("Looks")
-                            .padding(.vertical)
-                            .padding(.leading)
-                            
-
-                        Button("Items") {
-                            dismiss()
-                        }
-                            .foregroundStyle(.gray)
-                            .padding()
-                            .buttonStyle(.plain)
-                    }
-                    .fixedSize(horizontal: true, vertical: true)
-                    .font(.subheadline)
-                    .fontDesign(.serif)
-                }
-            }
-            .navigationBarBackButtonHidden(true)
-    }
-}
-
-struct PhotoSheet: View {
-    let images: [String]
-    @State private var index: Int                       // paging state
-    @Environment(\.dismiss) private var dismiss
-    @GestureState private var dragOffset = CGSize.zero
-
-    // example per-photo captions; replace with your own array / lookup
-    private let captions = [
-        "Prada Cotton Shirt, Edward Cummings Circle Window Jeans in Indigo Blue Wash",
-        "Balenciaga B-Logo Denim Jacket, Made up designer pants",
-        "Bottega Veneta Intrecciato Pouch, Sick ass pants"
-    ]
-
-    init(startIndex: Int, images: [String]) {
-        _index = State(initialValue: startIndex)
-        self.images = images
+        }
     }
 
-    var body: some View {
-        NavigationStack {
+    private var detail: some View {
+        ZStack {
+            Color(.systemBackground)
+                .ignoresSafeArea()
+                .opacity(transitionProgress)
+
             VStack {
-                GeometryReader { geo in
-                    TabView(selection: $index) {
-                        ForEach(images.indices, id: \.self) { i in
-                            Image(images[i])
-                                .resizable()
-                                .scaledToFit()
-                                .tag(i)
-                        }
+                TabView(selection: $pageIndex) {
+                    ForEach(allImages.indices, id: \.self) { index in
+                        Image(allImages[index])
+                            .resizable()
+                            .scaledToFit()
+                            .tag(index)
                     }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .simultaneousGesture(
-                        DragGesture(minimumDistance: 0, coordinateSpace: .local)
-                            .onEnded { value in
-                                if abs(value.translation.width) < 10 &&
-                                    abs(value.translation.height) < 10 {
-                                    let half = geo.size.width / 2
-                                    if value.location.x < half {
-                                        if index > 0 {
-                                            index -= 1
-                                        }
-                                    } else if index < images.count - 1 {
-                                        index += 1
-                                    }
-                                }
-                            }
-                    )
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .opacity(isPagerVisible ? 1 : 0)
+                .anchorPreference(key: LookFrames.self, value: .bounds) {
+                    [.detail: $0]
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 HStack(alignment: .top, spacing: 16) {
-                    Text("\(index + 1) / \(images.count)")
+                    Text("\(pageIndex + 1) / \(allImages.count)")
 
-                    Text(captions[safe: index % captions.count] ?? "")
+                    Text(captions[pageIndex % captions.count])
                         .lineLimit(2, reservesSpace: true)
 
                     Spacer()
@@ -149,39 +191,93 @@ struct PhotoSheet: View {
                 .fontDesign(.serif)
                 .font(.footnote)
                 .padding(.horizontal)
-            }
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .foregroundColor(.black)
-                    }
-                }
+                .opacity(transitionProgress)
             }
         }
-        .gesture(
-            DragGesture()
-                .updating($dragOffset) { value, state, _ in
-                    if value.translation.height > 0 {
-                        state = value.translation
-                    }
-                }
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
                 .onEnded { value in
-                    if value.translation.height > 150 {
-                        dismiss()
+                    let isVertical = value.translation.height > abs(value.translation.width)
+                    if isVertical && value.translation.height > 150 {
+                        closeDetail()
                     }
                 }
         )
-        .animation(.spring(), value: dragOffset)
+    }
+
+    @ViewBuilder
+    private func heroLayer(
+        frames: [LookFrameID: Anchor<CGRect>],
+        proxy: GeometryProxy
+    ) -> some View {
+        if let selectedIndex,
+           let sourceAnchor = frames[.thumbnail(selectedIndex)],
+           let targetAnchor = frames[.detail] {
+            let source = proxy[sourceAnchor]
+            let target = proxy[targetAnchor]
+            let rect = source.lerp(to: target, progress: transitionProgress)
+
+            Image(allImages[selectedIndex])
+                .resizable()
+                .scaledToFit()
+                .frame(width: rect.width, height: rect.height)
+                .position(x: rect.midX, y: rect.midY)
+                .opacity(isHeroVisible ? 1 : 0)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func openDetail(at index: Int) {
+        pageIndex = index
+        selectedIndex = index
+        transitionProgress = 0
+        isHeroVisible = true
+        isPagerVisible = false
+
+        withAnimation(openAnimation) {
+            transitionProgress = 1
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                isHeroVisible = false
+                isPagerVisible = true
+            }
+        }
+    }
+
+    private func closeDetail() {
+        guard selectedIndex != nil else { return }
+
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            isPagerVisible = false
+            isHeroVisible = true
+        }
+
+        withAnimation(closeAnimation) {
+            transitionProgress = 0
+        } completion: {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                selectedIndex = nil
+                isHeroVisible = false
+            }
+        }
     }
 }
 
-// MARK: – Safe subscript to avoid out-of-range
-private extension Array {
-    subscript(safe idx: Int) -> Element? {
-        indices.contains(idx) ? self[idx] : nil
+private extension CGRect {
+    func lerp(to other: CGRect, progress: CGFloat) -> CGRect {
+        CGRect(
+            x: minX + (other.minX - minX) * progress,
+            y: minY + (other.minY - minY) * progress,
+            width: width + (other.width - width) * progress,
+            height: height + (other.height - height) * progress
+        )
     }
 }
 
@@ -189,8 +285,4 @@ private extension Array {
     NavigationStack {
         LooksView()
     }
-}
-
-#Preview("Photo Sheet") {
-    PhotoSheet(startIndex: 0, images: ["img1", "img2", "img3"])
 }
