@@ -54,6 +54,10 @@ struct ContentView: View {
                     BottomTabsDemo()
                 }
 
+                NavigationLink("Action Tab Bar") {
+                    ActionTabBarDemo()
+                }
+
                 NavigationLink("Bumper Plate") {
                     BumperPlateView()
                 }
