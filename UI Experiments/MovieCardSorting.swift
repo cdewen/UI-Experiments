@@ -275,6 +275,14 @@ struct MovieCardSortingView: View {
     private static let maximumThrowSpeed: CGFloat = 2_500
     private static let sideReactionDuration: TimeInterval = 0.32
 
+    private enum Layer {
+        static let centerStack = 0.0
+        static let sideContainer = 1.0
+        static let sideCards = 2.0
+        static let movingCard = 3.0
+        static let resetButton = 4.0
+    }
+
     // The last card in each array is the card on top of that pile.
     @State private var centerCards = MovieCardSortingView.makeCards()
     @State private var sidePiles = PerSide(
@@ -317,7 +325,7 @@ struct MovieCardSortingView: View {
                         // therefore always share the same animated offset.
                         DropCard(color: side.color)
                             .offset(pileOffset)
-                            .zIndex(3)
+                            .zIndex(Layer.sideContainer)
 
                         ForEach(Array(cards.enumerated()), id: \.element.id) {
                             index, card in
@@ -339,7 +347,12 @@ struct MovieCardSortingView: View {
                                     )
                                 )
                                 .allowsHitTesting(index == cards.count - 1)
-                                .zIndex(isDragging(card) ? 10 : 1)
+                                .zIndex(
+                                    card.id == movingCardID
+                                        ? Layer.movingCard
+                                        : Layer.sideCards
+                                            + Double(index) / 1_000
+                                )
                         }
                     }
 
@@ -372,7 +385,11 @@ struct MovieCardSortingView: View {
                                 )
                             )
                             .allowsHitTesting(index == centerCards.count - 1)
-                            .zIndex(card.id == movingCardID ? 10 : 4)
+                            .zIndex(
+                                card.id == movingCardID
+                                    ? Layer.movingCard
+                                    : Layer.centerStack
+                            )
                     }
 
                     if centerCards.isEmpty {
@@ -383,7 +400,7 @@ struct MovieCardSortingView: View {
                         )
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
-                        .zIndex(3)
+                        .zIndex(Layer.resetButton)
                     }
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
@@ -661,11 +678,6 @@ struct MovieCardSortingView: View {
         movingOffset: CGSize
     ) -> CGSize {
         card.id == movingCardID ? movingOffset : home
-    }
-
-    private func isDragging(_ card: Card) -> Bool {
-        guard case let .dragging(session) = interaction else { return false }
-        return session.cardID == card.id
     }
 
     private func centerRotation(at index: Int, count: Int) -> Double {
