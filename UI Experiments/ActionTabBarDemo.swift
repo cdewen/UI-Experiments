@@ -2,7 +2,6 @@ import SwiftUI
 import UIKit
 
 struct ActionTabBarDemo: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var isShowingActions = false
     @State private var tabBarTopInset: CGFloat = 0
 
@@ -25,13 +24,7 @@ struct ActionTabBarDemo: View {
             }
 
         }
-        .overlay(alignment: .topTrailing) {
-            Button("Done") { dismiss() }
-                .buttonStyle(.bordered)
-                .padding()
-        }
         .fontDesign(.rounded)
-        .toolbar(.hidden, for: .navigationBar)
         .ignoresSafeArea()
     }
 }
