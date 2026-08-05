@@ -117,9 +117,9 @@ struct CoverCard: View {
             .frame(width: size, height: size)
             .clipShape(shape)
             .overlay { shape.fill(.black.opacity(dim)) }
-            .overlay { shape.strokeBorder(.white.opacity(0.10), lineWidth: 0.5) }
+            .overlay { shape.strokeBorder(.primary.opacity(0.10), lineWidth: 0.5) }
             .frame(width: size, height: size)
-            .shadow(color: .black.opacity(0.55),
+            .shadow(color: .primary.opacity(0.55),
                     radius: size * 0.05, x: 0, y: size * 0.02)
     }
 }
@@ -242,7 +242,7 @@ private struct TuningSlider: View {
                 Text(value, format: .number.precision(.fractionLength(digits)))
                     .monospacedDigit()
                 Text(suffix)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
 
             Slider(value: $value, in: range, step: step)
@@ -300,7 +300,9 @@ struct AlbumCoverFlowView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            Rectangle()
+                .fill(.background)
+                .ignoresSafeArea()
 
             VStack(spacing: 12) {
                 CoverFlowView(
@@ -314,10 +316,10 @@ struct AlbumCoverFlowView: View {
                     VStack(spacing: 2) {
                         Text(albums[focusedIndex].title)
                             .font(.title3.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(.primary)
                         Text(albums[focusedIndex].artist)
                             .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.62))
+                            .foregroundStyle(.primary.opacity(0.62))
                     }
                     .id(focusedIndex)
                     .transition(.blurReplace)
@@ -338,8 +340,7 @@ struct AlbumCoverFlowView: View {
                 .accessibilityLabel("Tune cover flow")
             }
         }
-        .toolbarBackground(.black, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
+        .toolbarBackground(.background, for: .navigationBar)
         .sheet(isPresented: $isShowingTuning) {
             CoverFlowTuningView(settings: $settings)
         }
