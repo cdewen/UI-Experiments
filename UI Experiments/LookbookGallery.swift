@@ -33,6 +33,7 @@ struct LookbookGalleryView: View {
     @State private var isPagerVisible = false
     @State private var dismissDrag: CGSize = .zero
     @State private var isDraggingToDismiss = false
+    @State private var isShowingDetailToolbar = false
     @GestureState private var isPinching = false
     @Environment(\.dismiss) private var dismiss
 
@@ -97,67 +98,61 @@ struct LookbookGalleryView: View {
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
-        if selectedIndex == nil {
-            ToolbarItemGroup(placement: .topBarLeading) {
-                HStack {
-                    Text("Looks")
-                        .padding(.vertical)
-                        .padding(.leading)
-
-                    Button("Items") {
-                        dismiss()
+        ToolbarItem(placement: .topBarLeading) {
+            Group {
+                if isShowingDetailToolbar {
+                    Button(action: closeDetail) {
+                        Image(systemName: "xmark")
+                            .foregroundStyle(.black)
                     }
-                    .foregroundStyle(.gray)
-                    .padding()
-                    .buttonStyle(.plain)
+                } else {
+                    HStack {
+                        Text("Looks")
+                            .padding(.vertical)
+                            .padding(.leading)
+
+                        Button("Items") {
+                            dismiss()
+                        }
+                        .foregroundStyle(.gray)
+                        .padding()
+                        .buttonStyle(.plain)
+                    }
+                    .fixedSize(horizontal: true, vertical: true)
+                    .font(.subheadline)
+                    .fontDesign(.serif)
                 }
-                .fixedSize(horizontal: true, vertical: true)
-                .font(.subheadline)
-                .fontDesign(.serif)
             }
-        } else {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(action: closeDetail) {
-                    Image(systemName: "xmark")
-                        .foregroundStyle(.black)
-                }
-            }
+            .transition(.blurReplace)
         }
     }
 
     private var grid: some View {
         let columns = Array(repeating: GridItem(.flexible()), count: Int(scale))
 
-        return ScrollViewReader { scrollProxy in
-            ScrollView(showsIndicators: false) {
-                LazyVGrid(columns: columns) {
-                    ForEach(allImages.indices, id: \.self) { index in
-                        Image(allImages[index])
-                            .resizable()
-                            .scaledToFill()
-                            .aspectRatio(1 / 3, contentMode: .fit)
-                            .clipped()
-                            .opacity(selectedIndex == index ? 0 : 1)
-                            .anchorPreference(
-                                key: LookFrames.self,
-                                value: .bounds
-                            ) {
-                                [.thumbnail(index): $0]
-                            }
-                            .id(index)
-                            .contentShape(Rectangle())
-                            .onTapGesture { openDetail(at: index) }
-                    }
+        return ScrollView(showsIndicators: false) {
+            LazyVGrid(columns: columns) {
+                ForEach(allImages.indices, id: \.self) { index in
+                    Image(allImages[index])
+                        .resizable()
+                        .scaledToFill()
+                        .aspectRatio(1 / 3, contentMode: .fit)
+                        .clipped()
+                        .opacity(selectedIndex == index ? 0 : 1)
+                        .anchorPreference(
+                            key: LookFrames.self,
+                            value: .bounds
+                        ) {
+                            [.thumbnail(index): $0]
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture { openDetail(at: index) }
                 }
-                .padding(.horizontal)
             }
-            .scrollDisabled(isPinching || selectedIndex != nil)
-            .highPriorityGesture(magnify)
-            .onChange(of: pageIndex) { _, newIndex in
-                guard selectedIndex != nil else { return }
-                scrollProxy.scrollTo(newIndex, anchor: .center)
-            }
+            .padding(.horizontal)
         }
+        .scrollDisabled(isPinching || selectedIndex != nil)
+        .highPriorityGesture(magnify)
     }
 
     private var detail: some View {
@@ -236,6 +231,7 @@ struct LookbookGalleryView: View {
         isDraggingToDismiss = false
 
         withAnimation(openAnimation) {
+            isShowingDetailToolbar = true
             transitionProgress = 1
         } completion: {
             var transaction = Transaction()
@@ -258,6 +254,7 @@ struct LookbookGalleryView: View {
         }
 
         withAnimation(closeAnimation) {
+            isShowingDetailToolbar = false
             dismissDrag = .zero
             transitionProgress = 0
         } completion: {
@@ -305,6 +302,9 @@ struct LookbookGalleryView: View {
                     || value.predictedEndTranslation.height > Motion.predictedCommitDistance
 
                 withAnimation(closeAnimation) {
+                    if commit {
+                        isShowingDetailToolbar = false
+                    }
                     dismissDrag = .zero
                     transitionProgress = commit ? 0 : 1
                 } completion: {
