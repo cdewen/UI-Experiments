@@ -75,7 +75,7 @@ struct ContentView: View {
                 }
 
                 NavigationLink("Activity Status Picker") {
-                    ActivityStatusPickerView()
+                    ModalView()
                 }
             }
             .navigationTitle("UI Experiments")

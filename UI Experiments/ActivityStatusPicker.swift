@@ -1,6 +1,6 @@
 //
-//  ActivityStatusPicker.swift
-//  UI Experiments
+//  ContentView.swift
+//  bevel components
 //
 //  Created by Carter Ewen on 4/24/26.
 //
@@ -109,12 +109,12 @@ private struct ActivityRow: View {
             VStack(alignment: .leading) {
                 Text(option.title)
                     .font(.caption)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.black)
                     .fontWeight(.semibold)
 
                 Text(option.subtitle)
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.gray)
             }
             .fontDesign(.rounded)
 
@@ -122,7 +122,7 @@ private struct ActivityRow: View {
 
             ZStack {
                 Circle()
-                    .strokeBorder(.secondary, lineWidth: 2)
+                    .strokeBorder(.black, lineWidth: 2)
                     .frame(
                         width: Layout.selectionOuterSize,
                         height: Layout.selectionOuterSize
@@ -147,11 +147,12 @@ private struct ActivityRow: View {
     }
 }
 
-struct ActivityStatusPickerView: View {
+struct ModalView: View {
     @State private var showsSheet = true
 
     var body: some View {
         Color.white
+            .ignoresSafeArea()
             .sheet(isPresented: $showsSheet) {
                 SheetContentView()
                     .presentationDetents([.medium])
@@ -162,7 +163,7 @@ struct ActivityStatusPickerView: View {
 }
 
 #Preview {
-    ActivityStatusPickerView()
+    ModalView()
 }
 
 private struct FirstView: View {
