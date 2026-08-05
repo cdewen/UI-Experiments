@@ -28,6 +28,8 @@ struct CharcoalScribbleDemo: View {
         }
         .padding()
         .fontDesign(.rounded)
+        .foregroundStyle(.primary)
+        .background(.background)
     }
 }
 
@@ -50,7 +52,7 @@ private extension View {
                 ScribblePath(variant: variant)
                     .trim(from: 0, to: isActive ? 1 : 0)
                     .stroke(
-                        .black,
+                        .primary,
                         style: .init(lineWidth: 3, lineCap: .round, lineJoin: .round)
                     )
             }
