@@ -27,10 +27,10 @@ struct LookbookGalleryView: View {
     @State private var scale: CGFloat = 2
     @State private var gestureStartScale: CGFloat = 2
     @State private var selectedIndex: Int?
-    @State private var pageIndex = 0
+    @State private var pagerPosition: Int?
+    @State private var gridScrollTarget: Int?
     @State private var transitionProgress: CGFloat = 0
-    @State private var isHeroVisible = false
-    @State private var isPagerVisible = false
+    @State private var isShowingHero = false
     @State private var dismissDrag: CGSize = .zero
     @State private var isDraggingToDismiss = false
     @State private var isShowingDetailToolbar = false
@@ -57,6 +57,10 @@ struct LookbookGalleryView: View {
 
     private var gridOpacity: Double {
         1 - min(1, Double(transitionProgress) * Motion.gridFadeMultiplier)
+    }
+
+    private var currentIndex: Int {
+        selectedIndex ?? 0
     }
 
     private var magnify: some Gesture {
@@ -90,9 +94,9 @@ struct LookbookGalleryView: View {
         }
         .toolbar { toolbarContent }
         .navigationBarBackButtonHidden(true)
-        .onChange(of: pageIndex) { _, newIndex in
-            guard selectedIndex != nil else { return }
-            selectedIndex = newIndex
+        .onChange(of: selectedIndex) { _, newIndex in
+            guard !isShowingHero else { return }
+            gridScrollTarget = newIndex
         }
     }
 
@@ -130,64 +134,87 @@ struct LookbookGalleryView: View {
     private var grid: some View {
         let columns = Array(repeating: GridItem(.flexible()), count: Int(scale))
 
-        return ScrollView(showsIndicators: false) {
-            LazyVGrid(columns: columns) {
-                ForEach(allImages.indices, id: \.self) { index in
-                    Image(allImages[index])
-                        .resizable()
-                        .scaledToFill()
-                        .aspectRatio(1 / 3, contentMode: .fit)
-                        .clipped()
-                        .opacity(selectedIndex == index ? 0 : 1)
-                        .anchorPreference(
-                            key: LookFrames.self,
-                            value: .bounds
-                        ) {
-                            [.thumbnail(index): $0]
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { openDetail(at: index) }
+        return ScrollViewReader { scrollProxy in
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: columns) {
+                    ForEach(allImages.indices, id: \.self) { index in
+                        Image(allImages[index])
+                            .resizable()
+                            .scaledToFill()
+                            .aspectRatio(1 / 3, contentMode: .fit)
+                            .clipped()
+                            .opacity(selectedIndex == index ? 0 : 1)
+                            .anchorPreference(
+                                key: LookFrames.self,
+                                value: .bounds
+                            ) {
+                                [.thumbnail(index): $0]
+                            }
+                            .id(index)
+                            .contentShape(Rectangle())
+                            .onTapGesture { openDetail(at: index) }
+                    }
+                }
+                .padding(.horizontal)
+            }
+            .scrollDisabled(isPinching || selectedIndex != nil)
+            .highPriorityGesture(magnify)
+            .onChange(of: gridScrollTarget) { _, newIndex in
+                if let newIndex {
+                    scrollProxy.scrollTo(newIndex, anchor: .center)
                 }
             }
-            .padding(.horizontal)
         }
-        .scrollDisabled(isPinching || selectedIndex != nil)
-        .highPriorityGesture(magnify)
     }
 
     private var detail: some View {
-        ZStack {
-            VStack {
-                TabView(selection: $pageIndex) {
+        VStack {
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: 0) {
                     ForEach(allImages.indices, id: \.self) { index in
                         Image(allImages[index])
                             .resizable()
                             .scaledToFit()
-                            .tag(index)
+                            .containerRelativeFrame(.horizontal)
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .offset(y: abs(phase.value) * 50)
+                                    .opacity(1 - abs(phase.value))
+                            }
+                            .id(index)
                     }
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .background(Color.clear)
-                .opacity(isPagerVisible ? 1 : 0)
-                .anchorPreference(key: LookFrames.self, value: .bounds) {
-                    [.detail: $0]
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                HStack(alignment: .top, spacing: 16) {
-                    Text("\(pageIndex + 1) / \(allImages.count)")
-
-                    Text(captions[pageIndex % captions.count])
-                        .lineLimit(2, reservesSpace: true)
-
-                    Spacer()
-                }
-                .environment(\._lineHeightMultiple, 0.8)
-                .fontDesign(.serif)
-                .font(.footnote)
-                .padding(.horizontal)
-                .opacity(transitionProgress)
+                .scrollTargetLayout()
             }
+            .scrollIndicators(.hidden)
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $pagerPosition)
+            .scrollDisabled(isDraggingToDismiss)
+            .opacity(isShowingHero ? 0 : 1)
+            .anchorPreference(key: LookFrames.self, value: .bounds) {
+                [.detail: $0]
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .onChange(of: pagerPosition) { _, newPosition in
+                guard !isDraggingToDismiss,
+                      !isShowingHero,
+                      let newPosition else { return }
+                selectedIndex = newPosition
+            }
+
+            HStack(alignment: .top, spacing: 16) {
+                Text("\(currentIndex + 1) / \(allImages.count)")
+
+                Text(captions[currentIndex % captions.count])
+                    .lineLimit(2, reservesSpace: true)
+
+                Spacer()
+            }
+            .environment(\._lineHeightMultiple, 0.8)
+            .fontDesign(.serif)
+            .font(.footnote)
+            .padding(.horizontal)
+            .opacity(transitionProgress)
         }
         .contentShape(Rectangle())
         .simultaneousGesture(dismissGesture)
@@ -216,17 +243,17 @@ struct LookbookGalleryView: View {
                     x: rect.midX + dismissDrag.width,
                     y: rect.midY + dismissDrag.height
                 )
-                .opacity(isHeroVisible ? 1 : 0)
+                .opacity(isShowingHero ? 1 : 0)
                 .allowsHitTesting(false)
         }
     }
 
     private func openDetail(at index: Int) {
-        pageIndex = index
-        selectedIndex = index
+        gridScrollTarget = nil
         transitionProgress = 0
-        isHeroVisible = true
-        isPagerVisible = false
+        isShowingHero = true
+        selectedIndex = index
+        pagerPosition = index
         dismissDrag = .zero
         isDraggingToDismiss = false
 
@@ -234,11 +261,9 @@ struct LookbookGalleryView: View {
             isShowingDetailToolbar = true
             transitionProgress = 1
         } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
-                isHeroVisible = false
-                isPagerVisible = true
+            withoutAnimation {
+                isShowingHero = false
+                gridScrollTarget = selectedIndex
             }
         }
     }
@@ -246,11 +271,8 @@ struct LookbookGalleryView: View {
     private func closeDetail() {
         guard selectedIndex != nil else { return }
 
-        var transaction = Transaction()
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            isPagerVisible = false
-            isHeroVisible = true
+        withoutAnimation {
+            isShowingHero = true
         }
 
         withAnimation(closeAnimation) {
@@ -258,11 +280,9 @@ struct LookbookGalleryView: View {
             dismissDrag = .zero
             transitionProgress = 0
         } completion: {
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) {
+            withoutAnimation {
                 selectedIndex = nil
-                isHeroVisible = false
+                isShowingHero = false
                 isDraggingToDismiss = false
             }
         }
@@ -279,12 +299,10 @@ struct LookbookGalleryView: View {
                 }
 
                 if !isDraggingToDismiss {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
+                    withoutAnimation {
                         isDraggingToDismiss = true
-                        isPagerVisible = false
-                        isHeroVisible = true
+                        isShowingHero = true
+                        pagerPosition = selectedIndex
                     }
                 }
 
@@ -308,20 +326,24 @@ struct LookbookGalleryView: View {
                     dismissDrag = .zero
                     transitionProgress = commit ? 0 : 1
                 } completion: {
-                    var transaction = Transaction()
-                    transaction.disablesAnimations = true
-                    withTransaction(transaction) {
-                        isDraggingToDismiss = false
+                    withoutAnimation {
                         if commit {
                             selectedIndex = nil
-                            isHeroVisible = false
+                            pagerPosition = nil
                         } else {
-                            isHeroVisible = false
-                            isPagerVisible = true
+                            pagerPosition = selectedIndex
                         }
+                        isShowingHero = false
+                        isDraggingToDismiss = false
                     }
                 }
             }
+    }
+
+    private func withoutAnimation(_ updates: () -> Void) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction, updates)
     }
 }
 
@@ -338,6 +360,6 @@ private extension CGRect {
 
 #Preview {
     NavigationStack {
-    LookbookGalleryView()
+        LookbookGalleryView()
     }
 }
