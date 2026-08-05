@@ -14,7 +14,8 @@ struct ActivityWheelView: View {
             let effectTuning = tuning
 
             ZStack(alignment: .trailing) {
-                ActivityWheelPalette.background
+                Rectangle()
+                    .fill(.background)
                     .ignoresSafeArea()
 
                 ScrollView(.vertical) {
@@ -79,15 +80,18 @@ struct ActivityWheelView: View {
         .navigationTitle("Select Activity")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaBar(edge: .bottom) {
-            Button("Log") {
+            Button {
                 isShowingTuning = true
+            } label: {
+                Text("Log")
+                    .foregroundStyle(Color(uiColor: .systemBackground))
             }
             .controlSize(.large)
             .font(.title3)
             .fontDesign(.rounded)
             .fontWeight(.semibold)
             .buttonStyle(.borderedProminent)
-            .tint(.black)
+            .tint(.primary)
             .buttonBorderShape(.capsule)
             .buttonSizing(.flexible)
             .padding()
@@ -109,9 +113,7 @@ private struct ActivityWheelRow: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(activity.title)
-                .foregroundStyle(
-                    isSelected ? Color.black : ActivityWheelPalette.unselectedText
-                )
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .overlay {
@@ -127,7 +129,7 @@ private struct ActivityWheelRow: View {
                 .background(
                     isSelected
                         ? activity.tint.opacity(0.15)
-                        : ActivityWheelPalette.unselectedIconCapsule,
+                        : Color.primary.opacity(0.06),
                     in: .capsule
                 )
                 .overlay {
@@ -155,7 +157,7 @@ private struct ActivityWheelTracks: View {
                     tuning: tuning
                 )
                 .stroke(
-                    ActivityWheelPalette.arch.opacity(tuning.edgeOpacity),
+                    Color.primary.opacity(0.15 * tuning.edgeOpacity),
                     style: StrokeStyle(
                         lineWidth: tuning.lineWidth,
                         lineCap: .round
@@ -198,7 +200,7 @@ private struct CenterMarker: View {
                 arrowDepth: tuning.markerArrowDepth,
                 cornerRadius: tuning.markerCornerRadius
             )
-                .fill(.black)
+                .fill(.primary)
                 .frame(width: tuning.markerWidth, height: tuning.markerHeight)
                 .position(
                     x: markerX,
@@ -257,29 +259,6 @@ private struct LeftArrowRectangle: Shape {
         path.closeSubpath()
         return path
     }
-}
-
-private enum ActivityWheelPalette {
-    static let background = Color(
-        red: 242.0 / 255.0,
-        green: 242.0 / 255.0,
-        blue: 242.0 / 255.0
-    )
-    static let unselectedText = Color(
-        red: 153.0 / 255.0,
-        green: 153.0 / 255.0,
-        blue: 153.0 / 255.0
-    )
-    static let unselectedIconCapsule = Color(
-        red: 235.0 / 255.0,
-        green: 235.0 / 255.0,
-        blue: 236.0 / 255.0
-    )
-    static let arch = Color(
-        red: 216.0 / 255.0,
-        green: 216.0 / 255.0,
-        blue: 216.0 / 255.0
-    )
 }
 
 private extension CGPoint {
@@ -496,7 +475,7 @@ private struct TuningSlider: View {
                 Text(title)
                 Spacer()
                 Text(Double(value).formatted(.number.precision(.fractionLength(1))))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
                     .monospacedDigit()
             }
 
