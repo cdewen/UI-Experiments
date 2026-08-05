@@ -117,7 +117,9 @@ struct WallpaperGalleryView: View {
     var body: some View {
         GeometryReader { proxy in
             ZStack {
-                Color.white.ignoresSafeArea()
+                Rectangle()
+                    .fill(.background)
+                    .ignoresSafeArea()
                 gridLayer
             }
             .overlayPreferenceValue(CellFrames.self) { anchors in
@@ -131,11 +133,12 @@ struct WallpaperGalleryView: View {
                 ZStack {
                     Text("Lock screen")
                         .font(.headline)
+                        .foregroundStyle(.primary)
                         .opacity(1 - t)
 
                     Text("May 7, 2023 at 2:35 PM")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
                         .opacity(t)
                 }
             }
@@ -330,7 +333,7 @@ private struct WallpaperImage: View {
                 .clipped()
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .shadow(color: Color.black.opacity(0.4), radius: shadowRadius)
+        .shadow(color: Color.primary.opacity(0.4), radius: shadowRadius)
     }
 }
 

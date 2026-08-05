@@ -21,7 +21,6 @@ struct ContentView: View {
         Wallpaper(id: 10, imageName: "wallpaper10"),
         Wallpaper(id: 11, imageName: "wallpaper11"),
         Wallpaper(id: 12, imageName: "wallpaper12"),
-        Wallpaper(id: 13, imageName: "wallpaper13")
     ]
 
     var body: some View {
