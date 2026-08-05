@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct BottomTabsDemo: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var selectedIndex = 0
 
     private let tabs = [
@@ -20,11 +19,6 @@ struct BottomTabsDemo: View {
             Text(tabs[selectedIndex].title)
                 .font(.largeTitle.bold())
                 .foregroundStyle(.secondary)
-        }
-        .overlay(alignment: .topTrailing) {
-            Button("Done") { dismiss() }
-                .buttonStyle(.bordered)
-                .padding()
         }
         .overlay(alignment: .bottom) {
             DemoBottomTabsController(
