@@ -55,6 +55,8 @@ enum Motion {
     // ~11 pt at full size, against a 4.7x size ratio.
     static let gridCorner: CGFloat = 5
     static let detailCorner: CGFloat = 11
+    static let gridShadowRadius: CGFloat = 2
+    static let detailShadowRadius: CGFloat = 8
 
     static let thumbAspect: CGFloat = 9.0 / 19.5   // 0.4615
 }
@@ -71,7 +73,7 @@ private enum Layout {
 
 struct Wallpaper: Identifiable, Hashable {
     let id: Int
-    let color: Color
+    let imageName: String
 }
 
 // MARK: - Cell frame plumbing
@@ -104,14 +106,10 @@ struct WallpaperGalleryView: View {
     @State private var heroCentre: CGPoint?
     @State private var cellRects: [Wallpaper.ID: CGRect] = [:]
     @State private var drag: CGSize = .zero
-    @State private var isShowingGridSettings = false
-    @State private var columnSpacing = Layout.columnSpacing
-    @State private var rowSpacing = Layout.rowSpacing
-    @State private var gridPadding = Layout.gridPadding
 
     private var columns: [GridItem] {
         Array(
-            repeating: GridItem(.flexible(), spacing: columnSpacing),
+            repeating: GridItem(.flexible(), spacing: Layout.columnSpacing),
             count: Layout.columnCount
         )
     }
@@ -142,22 +140,6 @@ struct WallpaperGalleryView: View {
                 }
             }
 
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    isShowingGridSettings = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .accessibilityLabel("Grid settings")
-            }
-        }
-        .sheet(isPresented: $isShowingGridSettings) {
-            GridSettingsSheet(
-                gridPadding: $gridPadding,
-                columnSpacing: $columnSpacing,
-                rowSpacing: $rowSpacing
-            )
-            .presentationDetents([.medium])
         }
     }
 
@@ -165,7 +147,7 @@ struct WallpaperGalleryView: View {
 
     private var gridLayer: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: rowSpacing) {
+            LazyVGrid(columns: columns, spacing: Layout.rowSpacing) {
                 ForEach(items) { item in
                     Thumbnail(item: item)
                         .aspectRatio(Motion.thumbAspect, contentMode: .fit)
@@ -190,7 +172,7 @@ struct WallpaperGalleryView: View {
                         .onTapGesture { open(item) }
                 }
             }
-            .padding(.horizontal, gridPadding)
+            .padding(.horizontal, Layout.gridPadding)
         }
         .opacity(1 - min(1, t * Motion.gridFadeMultiplier))
         .allowsHitTesting(t == 0)
@@ -208,13 +190,20 @@ struct WallpaperGalleryView: View {
             let target = detailRect(in: proxy.size)
             let rect = source.lerp(to: target, t: t)
             let radius = lerp(Motion.gridCorner, Motion.detailCorner, t)
+            let shadowRadius = lerp(
+                Motion.gridShadowRadius,
+                Motion.detailShadowRadius,
+                t
+            )
             let pull = max(0, drag.height)
             let dragScale = 1 - pull / Motion.dragScaleDivisor
 
-            Rectangle()
-                .fill(item.color)
+            WallpaperImage(
+                imageName: item.imageName,
+                cornerRadius: radius,
+                shadowRadius: shadowRadius
+            )
                 .frame(width: rect.width, height: rect.height)
-                .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
                 .scaleEffect(dragScale)
                 .position(x: rect.midX + drag.width, y: rect.midY + drag.height)
                 .gesture(dismissGesture)
@@ -265,68 +254,6 @@ struct WallpaperGalleryView: View {
                     }
                 }
             }
-    }
-}
-
-// MARK: - Grid settings
-
-private struct GridSettingsSheet: View {
-    @Binding var gridPadding: CGFloat
-    @Binding var columnSpacing: CGFloat
-    @Binding var rowSpacing: CGFloat
-
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                spacingControl(
-                    title: "Side padding",
-                    value: $gridPadding,
-                    range: 0...64
-                )
-                spacingControl(
-                    title: "Between columns",
-                    value: $columnSpacing,
-                    range: 0...64
-                )
-                spacingControl(
-                    title: "Between rows",
-                    value: $rowSpacing,
-                    range: 0...64
-                )
-
-                Button("Reset to 16 / 24 / 8") {
-                    gridPadding = Layout.gridPadding
-                    columnSpacing = Layout.columnSpacing
-                    rowSpacing = Layout.rowSpacing
-                }
-            }
-            .navigationTitle("Grid spacing")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-        }
-    }
-
-    private func spacingControl(
-        title: String,
-        value: Binding<CGFloat>,
-        range: ClosedRange<CGFloat>
-    ) -> some View {
-        Section {
-            Slider(value: value, in: range, step: 1)
-        } header: {
-            HStack {
-                Text(title)
-                Spacer()
-                Text("\(Int(value.wrappedValue)) pt")
-                    .monospacedDigit()
-            }
-        }
     }
 }
 
@@ -385,30 +312,55 @@ private func lerpValue(_ a: CGFloat, _ b: CGFloat, _ t: Double) -> CGFloat {
     a + (b - a) * CGFloat(t)
 }
 
+private struct WallpaperImage: View {
+    let imageName: String
+    let cornerRadius: CGFloat
+    let shadowRadius: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            Image(imageName)
+                .resizable()
+                .scaledToFill()
+                .frame(
+                    width: proxy.size.width,
+                    height: proxy.size.height,
+                    alignment: .center
+                )
+                .clipped()
+        }
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(color: Color.black.opacity(0.4), radius: shadowRadius)
+    }
+}
+
 private struct Thumbnail: View {
     let item: Wallpaper
+
     var body: some View {
-        Rectangle()
-            .fill(item.color)
-            .clipShape(RoundedRectangle(cornerRadius: Motion.gridCorner, style: .continuous))
+        WallpaperImage(
+            imageName: item.imageName,
+            cornerRadius: Motion.gridCorner,
+            shadowRadius: Motion.gridShadowRadius
+        )
     }
 }
 
 #Preview {
     NavigationStack {
         WallpaperGalleryView(items: [
-            Wallpaper(id: 1, color: Color(red: 0.95, green: 0.28, blue: 0.31)),
-            Wallpaper(id: 2, color: Color(red: 0.98, green: 0.55, blue: 0.22)),
-            Wallpaper(id: 3, color: Color(red: 0.98, green: 0.78, blue: 0.25)),
-            Wallpaper(id: 4, color: Color(red: 0.45, green: 0.76, blue: 0.31)),
-            Wallpaper(id: 5, color: Color(red: 0.15, green: 0.68, blue: 0.53)),
-            Wallpaper(id: 6, color: Color(red: 0.16, green: 0.65, blue: 0.78)),
-            Wallpaper(id: 7, color: Color(red: 0.18, green: 0.48, blue: 0.88)),
-            Wallpaper(id: 8, color: Color(red: 0.35, green: 0.32, blue: 0.82)),
-            Wallpaper(id: 9, color: Color(red: 0.58, green: 0.30, blue: 0.82)),
-            Wallpaper(id: 10, color: Color(red: 0.82, green: 0.29, blue: 0.69)),
-            Wallpaper(id: 11, color: Color(red: 0.72, green: 0.38, blue: 0.48)),
-            Wallpaper(id: 12, color: Color(red: 0.38, green: 0.42, blue: 0.50))
+            Wallpaper(id: 1, imageName: "wallpaper1"),
+            Wallpaper(id: 2, imageName: "wallpaper2"),
+            Wallpaper(id: 3, imageName: "wallpaper3"),
+            Wallpaper(id: 4, imageName: "wallpaper4"),
+            Wallpaper(id: 5, imageName: "wallpaper5"),
+            Wallpaper(id: 6, imageName: "wallpaper6"),
+            Wallpaper(id: 7, imageName: "wallpaper7"),
+            Wallpaper(id: 8, imageName: "wallpaper8"),
+            Wallpaper(id: 9, imageName: "wallpaper9"),
+            Wallpaper(id: 10, imageName: "wallpaper10"),
+            Wallpaper(id: 11, imageName: "wallpaper11"),
+            Wallpaper(id: 12, imageName: "wallpaper12")
         ])
     }
 }
