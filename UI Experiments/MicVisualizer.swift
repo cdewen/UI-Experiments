@@ -11,107 +11,52 @@ struct MicVisualizer: View {
     @State private var isPresented = false
     @State private var isShowingTuning = false
 
-    private var foreground: Color {
-        model.darkMode ? .white : Color(red: 0.08, green: 0.08, blue: 0.10)
-    }
-
     var body: some View {
-        ZStack {
-            (model.darkMode ? Color.black : Color(red: 0.965, green: 0.958, blue: 0.945))
-                .ignoresSafeArea()
+        VStack(spacing: 0) {
+            SiriWaveMetalView(
+                signal: model.signal,
+                isActive: isPresented && scenePhase == .active,
+                reduceMotion: reduceMotion,
+                tuning: model.tuning
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            VStack(spacing: 0) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 7) {
-                        Text("VOICE / LIGHT")
-                            .font(.caption2.weight(.semibold))
-                            .tracking(1.8)
-                            .foregroundStyle(foreground.opacity(0.46))
-
-                        Text("Speak, and the light\nfinds its shape.")
-                            .font(.system(size: 30, weight: .medium, design: .rounded))
-                            .tracking(-0.7)
-                            .foregroundStyle(foreground)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            model.darkMode.toggle()
-                        }
-                    } label: {
-                        Image(systemName: model.darkMode ? "sun.max.fill" : "moon.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 42, height: 42)
-                            .background(foreground.opacity(0.075), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(foreground.opacity(0.72))
-                    .accessibilityLabel(model.darkMode ? "Use light appearance" : "Use dark appearance")
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 18)
-
-                SiriWaveMetalView(
-                    signal: model.signal,
-                    isActive: isPresented && scenePhase == .active,
-                    reduceMotion: reduceMotion,
-                    darkMode: model.darkMode,
-                    tuning: model.tuning
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 34, style: .continuous)
-                        .stroke(foreground.opacity(model.darkMode ? 0.09 : 0.055), lineWidth: 1)
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 20)
-                .padding(.bottom, 18)
-
-                VStack(spacing: 13) {
-                    Button {
-                        isShowingTuning = true
-                    } label: {
-                        Label("Tune Visualizer", systemImage: "slider.horizontal.3")
-                            .font(.system(size: 14, weight: .semibold, design: .rounded))
-                            .foregroundStyle(foreground.opacity(0.72))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 40)
-                            .background(foreground.opacity(0.065), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        Task { await model.toggleMicrophone() }
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: model.microphoneIsActive ? "waveform" : "mic.fill")
-                                .symbolEffect(.variableColor.iterative, isActive: model.microphoneIsActive && !reduceMotion)
-                            Text(model.microphoneIsActive ? "Listening" : "Use Microphone")
-                        }
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .foregroundStyle(model.darkMode ? .black : .white)
+            VStack(spacing: 13) {
+                Button {
+                    isShowingTuning = true
+                } label: {
+                    Label("Tune Visualizer", systemImage: "slider.horizontal.3")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 54)
-                        .background(model.darkMode ? Color.white : Color.black, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(model.isChangingMicrophone)
-                    .opacity(model.isChangingMicrophone ? 0.6 : 1)
-
-                    Text(model.statusText)
-                        .font(.caption)
-                        .foregroundStyle(foreground.opacity(0.45))
-                        .multilineTextAlignment(.center)
+                        .frame(height: 40)
+                        .background(.quaternary, in: Capsule())
                 }
-                .padding(.horizontal, 28)
-                .padding(.bottom, 18)
+                .buttonStyle(.plain)
+
+                Button {
+                    Task { await model.toggleMicrophone() }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: model.microphoneIsActive ? "waveform" : "mic.fill")
+                            .symbolEffect(.variableColor.iterative, isActive: model.microphoneIsActive && !reduceMotion)
+                        Text(model.microphoneIsActive ? "Listening" : "Use Microphone")
+                    }
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color(uiColor: .systemBackground))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 54)
+                    .background(.primary, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isChangingMicrophone)
+                .opacity(model.isChangingMicrophone ? 0.6 : 1)
             }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 18)
         }
-        .navigationTitle("Siri Glow")
-        .navigationBarTitleDisplayMode(.inline)
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+        .navigationTitle("")
         .sheet(isPresented: $isShowingTuning) {
             SiriTuningPanel(model: model)
         }
@@ -282,24 +227,8 @@ private final class SiriWaveModel: ObservableObject {
 
     @Published var microphoneIsActive = false
     @Published var isChangingMicrophone = false
-    @Published var darkMode = false
-    @Published var permissionWasDenied = false
-    @Published var conversationIsPlaying = false
     @Published var tuning = SiriTuning() {
         didSet { signal.setTuning(tuning) }
-    }
-
-    var statusText: String {
-        if permissionWasDenied {
-            return "Microphone unavailable • using the bundled conversation loop"
-        }
-        if microphoneIsActive {
-            return "Live microphone • audio stays on this device"
-        }
-        if conversationIsPlaying {
-            return "Conversation loop • driving the visualizer locally"
-        }
-        return "Procedural fallback • nothing is recorded or transmitted"
     }
 
     func toggleMicrophone() async {
@@ -310,10 +239,8 @@ private final class SiriWaveModel: ObservableObject {
 
         isChangingMicrophone = true
         signal.stopConversationLoop()
-        conversationIsPlaying = false
         let enabled = await signal.enableMicrophone()
         microphoneIsActive = enabled
-        permissionWasDenied = !enabled
         if !enabled { startConversationLoop() }
         isChangingMicrophone = false
     }
@@ -326,14 +253,13 @@ private final class SiriWaveModel: ObservableObject {
 
     func startConversationLoop() {
         guard !microphoneIsActive else { return }
-        conversationIsPlaying = signal.startConversationLoop()
+        _ = signal.startConversationLoop()
     }
 
     func stopAllAudio() {
         signal.disableMicrophone()
         signal.stopConversationLoop()
         microphoneIsActive = false
-        conversationIsPlaying = false
     }
 
     deinit {
@@ -749,7 +675,6 @@ private struct SiriWaveMetalView: UIViewRepresentable {
     let signal: SiriSignalSource
     let isActive: Bool
     let reduceMotion: Bool
-    let darkMode: Bool
     let tuning: SiriTuning
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -761,7 +686,9 @@ private struct SiriWaveMetalView: UIViewRepresentable {
         view.framebufferOnly = true
         view.autoResizeDrawable = true
         view.preferredFramesPerSecond = 60
-        view.isOpaque = true
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.clearColor = MTLClearColorMake(0, 0, 0, 0)
 
         if let renderer = SiriWaveRenderer(view: view, signal: signal) {
             context.coordinator.renderer = renderer
@@ -776,7 +703,17 @@ private struct SiriWaveMetalView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: VisibilityMetalView, context: Context) {
-        context.coordinator.renderer?.darkMode = darkMode
+        let resolvedPrimary = UIColor.label.resolvedColor(with: view.traitCollection)
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        var alpha: CGFloat = 0
+        resolvedPrimary.getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        context.coordinator.renderer?.primaryColor = SIMD3(
+            Float(red),
+            Float(green),
+            Float(blue)
+        )
         context.coordinator.renderer?.reduceMotion = reduceMotion
         context.coordinator.renderer?.tuning = tuning
         view.requestedRunning = isActive
@@ -811,7 +748,7 @@ private struct SiriUniforms {
     var resolutionTime = SIMD4<Float>(0, 0, 0, 0)
     var bands = SIMD4<Float>(0, 0, 0, 0)
     var state = SIMD4<Float>(0, 0, 0, 0)
-    var paper = SIMD4<Float>(0.965, 0.958, 0.945, 0)
+    var semanticPrimary = SIMD4<Float>(0, 0, 0, 0)
     var tuningMotion = SIMD4<Float>(0.54, 3, 0.56, 2.1)
     var tuningSpectrum = SIMD4<Float>(1, 1, 1, 1)
     var tuningAppearance = SIMD4<Float>(0.08, 1, 1, 0)
@@ -831,7 +768,7 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
     private var dispersionHigh: Float = 0
     private var didPrepareStill = false
 
-    var darkMode = false
+    var primaryColor = SIMD3<Float>(0, 0, 0)
     var tuning = SiriTuning()
     var reduceMotion = false {
         didSet {
@@ -850,6 +787,11 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         descriptor.vertexFunction = vertex
         descriptor.fragmentFunction = fragment
         descriptor.colorAttachments[0].pixelFormat = view.colorPixelFormat
+        descriptor.colorAttachments[0].isBlendingEnabled = true
+        descriptor.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
+        descriptor.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        descriptor.colorAttachments[0].sourceAlphaBlendFactor = .one
+        descriptor.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
         guard let state = try? device.makeRenderPipelineState(descriptor: descriptor) else { return nil }
 
         commandQueue = queue
@@ -914,8 +856,8 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         var uniforms = SiriUniforms(
             resolutionTime: SIMD4(Float(view.drawableSize.width), Float(view.drawableSize.height), Float(now - startTime), driftPhase),
             bands: SIMD4(renderedBands.low, renderedBands.mid, renderedBands.high, renderedBands.level),
-            state: SIMD4(presence, wake, wakeLag, darkMode ? 1 : 0),
-            paper: SIMD4(0.965, 0.958, 0.945, 0),
+            state: SIMD4(presence, wake, wakeLag, 0),
+            semanticPrimary: SIMD4(primaryColor, 0),
             tuningMotion: SIMD4(tuning.peakHeight, tuning.colorSpread, tuning.detail, tuning.motionSpeed),
             tuningSpectrum: SIMD4(tuning.lowInfluence, tuning.midInfluence, tuning.highInfluence, tuning.maximumWake),
             tuningAppearance: SIMD4(tuning.minimumMotion, tuning.thickness, tuning.softness, 0)
@@ -937,7 +879,7 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         float4 resolutionTime;
         float4 bands;
         float4 state;
-        float4 paper;
+        float4 semanticPrimary;
         float4 tuningMotion;
         float4 tuningSpectrum;
         float4 tuningAppearance;
@@ -1032,7 +974,7 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         float presence = u.state.x;
         float wake = clamp(u.state.y, 0.0, 1.0);
         float wakeLag = clamp(u.state.z, 0.0, 1.0);
-        float dark = u.state.w;
+        float primaryLuminance = dot(u.semanticPrimary.rgb, float3(0.2126, 0.7152, 0.0722));
         float aspect = resolution.x / resolution.y;
 
         // Metal pixel coordinates run top-to-bottom, matching the supplied composition.
@@ -1069,16 +1011,14 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         float edge = screenY < 0.0 ? above : below;
         color *= edge * ends * presence;
 
-        float3 outputColor;
-        if (dark > 0.5) {
-            outputColor = color;
-        } else {
-            float maximum = max(max(color.r, color.g), color.b);
-            float density = clamp(maximum * 1.9, 0.0, 1.0);
-            float3 hue = color / max(maximum, 0.000001);
-            outputColor = u.paper.rgb * (1.0 - density * (1.0 - hue * 0.55));
-            outputColor = clamp(outputColor, 0.0, 1.0);
-        }
+        float maximum = max(max(color.r, color.g), color.b);
+        float opacity = clamp(maximum * 1.9, 0.0, 1.0);
+        float3 hue = color / max(maximum, 0.000001);
+        // Preserve the original luminous color treatment when the semantic
+        // primary color indicates a dark appearance. Only the wave changes;
+        // the Metal surface remains transparent in both appearances.
+        float3 darkWaveColor = color / max(opacity, 0.000001);
+        float3 outputColor = primaryLuminance > 0.5 ? darkWaveColor : hue * 0.55;
 
         float grain = hash21(in.position.xy * 0.75 + fract(time) * 91.7);
         float3 softLight = outputColor * (1.0 - 2.0 * (grain - 0.5) * outputColor)
@@ -1086,7 +1026,7 @@ private final class SiriWaveRenderer: NSObject, MTKViewDelegate {
         outputColor = mix(outputColor, clamp(softLight, 0.0, 1.0), 0.055);
         float noise = fract(sin(dot(in.position.xy, float2(12.9898, 78.233))) * 43758.5453);
         outputColor += (noise - 0.5) / 255.0;
-        return float4(outputColor, 1.0);
+        return float4(clamp(outputColor, 0.0, 1.0), opacity);
     }
     """#
 }
