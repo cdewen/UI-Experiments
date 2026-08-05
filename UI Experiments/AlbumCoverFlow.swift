@@ -10,19 +10,6 @@
 //
 
 import SwiftUI
-import UIKit
-
-@MainActor
-private func requestInterfaceOrientation(_ orientations: UIInterfaceOrientationMask) {
-    guard let windowScene = UIApplication.shared.connectedScenes
-        .compactMap({ $0 as? UIWindowScene })
-        .first(where: { $0.activationState == .foregroundActive })
-    else { return }
-
-    windowScene.requestGeometryUpdate(
-        .iOS(interfaceOrientations: orientations)
-    )
-}
 
 // MARK: - Model
 
@@ -154,7 +141,9 @@ struct CoverFlowView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let size = geo.size.height
+            // Keep the covers comfortably inside narrow portrait layouts while
+            // preserving the original height-driven scale in landscape.
+            let size = min(geo.size.height, geo.size.width * 0.72)
             let step = size * CGFloat(0.72 - settings.overlap * 0.5)
 
             ZStack {
@@ -354,18 +343,18 @@ struct AlbumCoverFlowView: View {
         .sheet(isPresented: $isShowingTuning) {
             CoverFlowTuningView(settings: $settings)
         }
-        .onAppear {
-            requestInterfaceOrientation(.landscape)
-        }
-        .onDisappear {
-            requestInterfaceOrientation(.portrait)
-        }
         .persistentSystemOverlays(.hidden)
         .statusBarHidden()
     }
 }
 
-#Preview(traits: .landscapeLeft) {
+#Preview("Portrait") {
+    NavigationStack {
+        AlbumCoverFlowView()
+    }
+}
+
+#Preview("Landscape", traits: .landscapeLeft) {
     NavigationStack {
         AlbumCoverFlowView()
     }
