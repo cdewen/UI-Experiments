@@ -248,7 +248,11 @@ private struct ActionPalette: View {
                     isEditing: mode.showsEditingUI,
                     badgeAlignment: .topLeading
                 ) {
-                    CircleBadge(symbol: "minus", foreground: .actionInkSecondary, background: .white)
+                    CircleBadge(
+                        symbol: "minus",
+                        foreground: .actionInkSecondary,
+                        background: .actionSurface
+                    )
                 }
                 .allowsHitTesting(false)
                 .frame(width: drag.startRect.width, height: drag.startRect.height)
@@ -262,7 +266,7 @@ private struct ActionPalette: View {
         .padding(.top, mode.showsEditingUI ? 15 : 20)
         .padding(.bottom, mode.isPickerOpen ? 15 : 20)
         .glassEffect(
-            .regular.tint(.white.opacity(0.66)).interactive(),
+            .regular.tint(Color.actionSurface.opacity(0.66)).interactive(),
             in: RoundedRectangle(cornerRadius: 25, style: .continuous)
         )
         .onChange(of: isPresented) { _, isShowing in
@@ -334,7 +338,11 @@ private struct ActionPalette: View {
                                             }
                                         }
                                     } label: {
-                                        CircleBadge(symbol: "plus", foreground: .white, background: .actionInkPrimary)
+                                        CircleBadge(
+                                            symbol: "plus",
+                                            foreground: .actionSurface,
+                                            background: .actionInkPrimary
+                                        )
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -397,7 +405,11 @@ private struct ActionPalette: View {
                     }
                     cellFrames[actionID] = nil
                 } label: {
-                    CircleBadge(symbol: "minus", foreground: .actionInkSecondary, background: .white)
+                    CircleBadge(
+                        symbol: "minus",
+                        foreground: .actionInkSecondary,
+                        background: .actionSurface
+                    )
                 }
                 .buttonStyle(.plain)
             }
@@ -533,7 +545,7 @@ private struct PaletteActionButton<Badge: View>: View {
                     Image(name)
                         .resizable()
                         .scaledToFit()
-                        .shadow(color: .red.opacity(0.18), radius: 8, y: 2)
+                        .shadow(color: .primary.opacity(0.18), radius: 8, y: 2)
                         .background {
                             Circle()
                                 .fill(
@@ -551,8 +563,8 @@ private struct PaletteActionButton<Badge: View>: View {
                     Image(systemName: name)
                         .font(.system(size: 24, weight: .medium))
                         .frame(width: circleSize, height: circleSize)
-                        .glassEffect(.regular.tint(.white.opacity(0.6)))
-                        .shadow(color: .black.opacity(0.1), radius: 8, y: 2)
+                        .glassEffect(.regular.tint(Color.actionSurface.opacity(0.6)))
+                        .shadow(color: .primary.opacity(0.1), radius: 8, y: 2)
                 }
             }
             .frame(width: circleSize, height: circleSize)
@@ -585,7 +597,7 @@ private struct CircleBadge: View {
         Circle()
             .fill(background)
             .frame(width: 22, height: 22)
-            .shadow(color: .black.opacity(0.09), radius: 6, y: 2)
+            .shadow(color: .primary.opacity(0.09), radius: 6, y: 2)
             .overlay {
                 Image(systemName: symbol)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
@@ -600,7 +612,7 @@ private struct PaletteHeaderButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 13, weight: .semibold, design: .rounded))
-            .foregroundStyle(isPrimary ? .white : Color.actionInkPrimary)
+            .foregroundStyle(isPrimary ? Color.actionSurface : Color.actionInkPrimary)
             .padding(.vertical, 6)
             .padding(.horizontal, 10)
             .background(isPrimary ? Color.actionInkPrimary : Color.actionInkPrimary.opacity(0.04))
@@ -686,9 +698,10 @@ private enum DemoActionIcon: Equatable {
 }
 
 private extension Color {
-    static let actionInkPrimary = Color(red: 34 / 255, green: 35 / 255, blue: 38 / 255)
-    static let actionInkSecondary = Color(red: 97 / 255, green: 98 / 255, blue: 101 / 255)
-    static let actionInkTertiary = Color(red: 139 / 255, green: 140 / 255, blue: 143 / 255)
+    static let actionInkPrimary = Color.primary
+    static let actionInkSecondary = Color.primary.opacity(0.7)
+    static let actionInkTertiary = Color.primary.opacity(0.5)
+    static let actionSurface = Color(uiColor: .systemBackground)
 }
 
 #Preview {
