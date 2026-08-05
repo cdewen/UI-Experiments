@@ -13,12 +13,12 @@ struct BottomTabsDemo: View {
     var body: some View {
         ZStack {
             ConcentricRectangle(corners: .concentric, isUniform: true)
-                .fill(.white)
+                .fill(.background)
                 .ignoresSafeArea()
 
             Text(tabs[selectedIndex].title)
                 .font(.largeTitle.bold())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
         }
         .overlay(alignment: .bottom) {
             DemoBottomTabsController(
@@ -31,7 +31,7 @@ struct BottomTabsDemo: View {
                 }
             )
         }
-        .background(.tertiary.opacity(0.4))
+        .background(.background)
         .fontDesign(.rounded)
     }
 }
@@ -54,7 +54,7 @@ private struct DemoBottomTabsController: View {
                     .font(.title3)
                     .frame(width: 48, height: 48)
                     .background(.orange, in: .circle)
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
         }
@@ -89,7 +89,7 @@ private struct DemoTabStrip: View {
         })
         .padding(containerPadding)
         .glassEffect(
-            .clear.tint(Color(red: 193 / 255, green: 193 / 255, blue: 193 / 255, opacity: 0.66)),
+            .clear.tint(.primary.opacity(0.12)),
             in: .capsule
         )
         .contentShape(.interaction, Capsule())
@@ -107,12 +107,15 @@ private struct DemoBottomTabItem: View {
 
             Text(tab.title)
                 .font(.callout.weight(.medium))
-                .foregroundStyle(.black)
+                .foregroundStyle(.primary)
                 .compositingGroup()
                 .blur(radius: metrics.contentOpacity * 10)
                 .opacity(1 - metrics.contentOpacity)
                 .frame(width: metrics.width, height: rect.height)
-                .glassEffect(.regular.tint(.white), in: .capsule)
+                .glassEffect(
+                    .regular.tint(Color(uiColor: .systemBackground)),
+                    in: .capsule
+                )
                 .contentShape(.interaction, Capsule())
                 .opacity(1 - metrics.containerOpacity)
                 .offset(x: metrics.offset)
