@@ -34,6 +34,10 @@ struct ContentView: View {
                     WallpaperGalleryView(items: wallpapers)
                 }
 
+                NavigationLink("Unsplash Waterfall") {
+                    UnsplashWaterfallDemo()
+                }
+
                 NavigationLink("Mic Visualizer") {
                     MicVisualizer()
                 }
