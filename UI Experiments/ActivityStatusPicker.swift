@@ -19,28 +19,28 @@ private let activityOptions: [ActivityOption] = [
     ActivityOption(
         id: "active",
         systemName: "figure.run",
-        accentColor: .green,
+        accentColor: Color(red: 0.02, green: 0.76, blue: 0.59),
         title: "Active",
         subtitle: "Staying engaged and healthy"
     ),
     ActivityOption(
         id: "injured",
         systemName: "bandage.fill",
-        accentColor: .red,
+        accentColor: Color(red: 1.0, green: 0.38, blue: 0.35),
         title: "Injured",
         subtitle: "Recovering from an injury"
     ),
     ActivityOption(
         id: "sick",
         systemName: "bed.double.fill",
-        accentColor: .yellow,
+        accentColor: Color(red: 1.0, green: 0.72, blue: 0.0),
         title: "Sick",
         subtitle: "Resting from illness"
     ),
     ActivityOption(
         id: "break",
         systemName: "beach.umbrella.fill",
-        accentColor: .purple,
+        accentColor: Color(red: 0.35, green: 0.56, blue: 0.96),
         title: "On a Break",
         subtitle: "Taking time off from training"
     )
@@ -80,7 +80,12 @@ private struct GlowingCapsuleIcon: View {
         .frame(width: width, height: height)
         .compositingGroup()
         .shadow(color: .black.opacity(0.3), radius: 1, x: 0, y: 2)
-        .shadow(color: showsOuterGlow ? option.accentColor : .clear, radius: 4, x: 0, y: 0)
+        .shadow(
+            color: showsOuterGlow ? option.accentColor.opacity(0.48) : .clear,
+            radius: 12,
+            x: 0,
+            y: 0
+        )
     }
 }
 
@@ -155,9 +160,10 @@ struct ModalView: View {
             .ignoresSafeArea()
             .sheet(isPresented: $showsSheet) {
                 SheetContentView()
-                    .presentationDetents([.medium])
+                    .presentationDetents([.fraction(0.6)])
                     .presentationDragIndicator(.hidden)
                     .presentationBackground(.white)
+                    .presentationCornerRadius(44)
             }
     }
 }
@@ -174,45 +180,89 @@ private struct FirstView: View {
     private enum Layout {
         static let iconWidth: CGFloat = 80
         static let spacing: CGFloat = 16
+        static let copySpacing: CGFloat = 10
     }
 
     var body: some View {
-        Grid(horizontalSpacing: Layout.spacing, verticalSpacing: Layout.spacing) {
-            GridRow {
-                ForEach(options.prefix(2)) { option in
-                    GlowingCapsuleIcon(
-                        option: option,
-                        width: Layout.iconWidth,
-                        namespace: namespace,
-                        isSource: isSource
-                    )
+        VStack(spacing: 0) {
+            Grid(horizontalSpacing: Layout.spacing, verticalSpacing: Layout.spacing) {
+                GridRow {
+                    ForEach(options.prefix(2)) { option in
+                        GlowingCapsuleIcon(
+                            option: option,
+                            width: Layout.iconWidth,
+                            namespace: namespace,
+                            isSource: isSource
+                        )
+                    }
+                }
+
+                GridRow {
+                    ForEach(options.suffix(2)) { option in
+                        GlowingCapsuleIcon(
+                            option: option,
+                            width: Layout.iconWidth,
+                            namespace: namespace,
+                            isSource: isSource
+                        )
+                    }
                 }
             }
 
-            GridRow {
-                ForEach(options.suffix(2)) { option in
-                    GlowingCapsuleIcon(
-                        option: option,
-                        width: Layout.iconWidth,
-                        namespace: namespace,
-                        isSource: isSource
-                    )
-                }
-            }
+            Text("Activity Status")
+                .font(.system(.title2, design: .rounded, weight: .semibold))
+                .foregroundStyle(.black)
+                .padding(.top, 38)
+
+            Text("Set your Activity status to Active, Sick, Injured, or\nOn a Break. Bevel will adjust recommendations to\nmatch how you feel.")
+                .font(.system(size: 16, weight: .regular, design: .rounded))
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineSpacing(5)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Layout.copySpacing)
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
 private struct SheetContentView: View {
+    @Environment(\.dismiss) private var dismiss
     @Namespace private var iconTransition
     @State private var showSecond = false
 
     private enum Layout {
-        static let spacing: CGFloat = 24
+        static let horizontalPadding: CGFloat = 20
+        static let headerHeight: CGFloat = 52
+        static let buttonHeight: CGFloat = 54
     }
 
     var body: some View {
-        VStack(spacing: Layout.spacing) {
+        VStack(spacing: 0) {
+            ZStack {
+                Text("Activity Status")
+                    .font(.system(.headline, design: .rounded, weight: .semibold))
+                    .foregroundStyle(.black)
+
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 24, weight: .regular))
+                            .foregroundStyle(.black)
+                            .frame(
+                                width: Layout.headerHeight,
+                                height: Layout.headerHeight
+                            )
+                    }
+                    .glassEffect()
+
+                    Spacer()
+                }
+            }
+            .frame(height: Layout.headerHeight)
+
             ZStack {
                 FirstView(
                     options: activityOptions,
@@ -231,15 +281,24 @@ private struct SheetContentView: View {
                 .allowsHitTesting(showSecond)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .padding(.top, 28)
 
             Button(showSecond ? "Back" : "Continue") {
-                withAnimation {
+                withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) {
                     showSecond.toggle()
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .font(.system(.title3, design: .rounded, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: Layout.buttonHeight)
+            .background(.black.opacity(0.88), in: Capsule())
+            .buttonStyle(.plain)
+            .padding(.top, 18)
         }
-        .padding()
+        .padding(.horizontal, Layout.horizontalPadding)
+        .padding(.top, 12)
+        .padding(.bottom, 16)
     }
 }
 
