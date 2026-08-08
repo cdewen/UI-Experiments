@@ -623,38 +623,44 @@ struct AlbumCoverFlowView: View {
     }
 
     var body: some View {
-        ZStack {
-            Rectangle()
-                .fill(.background)
-                .ignoresSafeArea()
+        GeometryReader { geo in
+            ZStack {
+                Rectangle()
+                    .fill(.background)
+                    .ignoresSafeArea()
 
-            VStack(spacing: 12) {
-                CoverFlowView(
-                    albums: albums,
-                    cameraProgress: cameraProgress,
-                    onActiveAlbumTap: toggleCamera,
-                    focusedIndex: $focusedIndex
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 12) {
+                    CoverFlowView(
+                        albums: albums,
+                        cameraProgress: cameraProgress,
+                        onActiveAlbumTap: toggleCamera,
+                        focusedIndex: $focusedIndex
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                ZStack {
-                    VStack(spacing: 2) {
-                        Text(albums[focusedIndex].title)
-                            .font(.title3.weight(.semibold))
-                            .foregroundStyle(.primary)
-                        Text(albums[focusedIndex].artist)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary.opacity(0.62))
+                    ZStack {
+                        VStack(spacing: 2) {
+                            Text(albums[focusedIndex].title)
+                                .font(.title3.weight(.semibold))
+                                .foregroundStyle(.primary)
+                            Text(albums[focusedIndex].artist)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary.opacity(0.62))
+                        }
+                        .id(focusedIndex)
+                        .transition(.blurReplace)
                     }
-                    .id(focusedIndex)
-                    .transition(.blurReplace)
+                    .frame(height: 46)
+                    .opacity(1 - cameraProgress)
+                    .animation(.easeInOut(duration: 0.2), value: focusedIndex)
+                    .allowsHitTesting(false)
                 }
-                .frame(height: 46)
-                .opacity(1 - cameraProgress)
-                .animation(.easeInOut(duration: 0.2), value: focusedIndex)
-                .allowsHitTesting(false)
+                .padding(.vertical, 24)
             }
-            .padding(.bottom, 8)
+            .ignoresSafeArea(
+                .container,
+                edges: geo.size.width > geo.size.height ? .bottom : []
+            )
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
