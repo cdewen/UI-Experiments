@@ -6,6 +6,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Item requirement
 
@@ -19,7 +20,7 @@ public protocol MasonryItem: Identifiable {
 
 // MARK: - Column assignment strategy
 
-public enum MasonryAssignment {
+public enum MasonryAssignment: Equatable {
     /// Greedy shortest-column-first. Bottoms stay level; visual order is only
     /// approximately reading order. This is what Pinterest does.
     case balanced
@@ -28,196 +29,351 @@ public enum MasonryAssignment {
     case roundRobin
 }
 
-// MARK: - Positioner
-
-/// Assigns items to columns and computes exact heights. Append-only by design.
-///
-/// Never re-run assignment over items that are already placed. Re-balancing moves
-/// an item from column 1 to column 3 while the user is looking at it, which reads
-/// as content teleporting. Web libraries make the same guarantee — masonic's
-/// position cache is only ever appended to or thrown away wholesale.
-public struct MasonryPositioner<Item: MasonryItem> {
-
-    public let columnCount: Int
-    public let columnWidth: CGFloat
-    public let verticalSpacing: CGFloat
-    public let assignment: MasonryAssignment
-
-    public private(set) var columns: [[Item]]
-    public private(set) var columnHeights: [CGFloat]
-
-    private var placedCount: Int = 0
-
-    public init(
-        columnCount: Int,
-        columnWidth: CGFloat,
-        verticalSpacing: CGFloat,
-        assignment: MasonryAssignment = .balanced
-    ) {
-        precondition(columnCount > 0, "columnCount must be at least 1")
-        self.columnCount = columnCount
-        self.columnWidth = columnWidth
-        self.verticalSpacing = verticalSpacing
-        self.assignment = assignment
-        self.columns = Array(repeating: [], count: columnCount)
-        self.columnHeights = Array(repeating: 0, count: columnCount)
-    }
-
-    /// The height of the tallest column — i.e. the true content height of the grid.
-    public var contentHeight: CGFloat { columnHeights.max() ?? 0 }
-
-    /// Rounded to whole points so that a column's stated height always equals the
-    /// sum of what SwiftUI actually lays out. Subpixel drift over a few hundred
-    /// items is enough to produce a visible gap at the bottom.
-    public func height(for item: Item) -> CGFloat {
-        let ratio = item.aspectRatio.isFinite && item.aspectRatio > 0 ? item.aspectRatio : 1
-        return (columnWidth / ratio).rounded()
-    }
-
-    public mutating func append<S: Sequence>(contentsOf newItems: S) where S.Element == Item {
-        for item in newItems {
-            let target: Int
-            switch assignment {
-            case .balanced:  target = shortestColumnIndex()
-            case .roundRobin: target = placedCount % columnCount
-            }
-            let h = height(for: item)
-            columns[target].append(item)
-            columnHeights[target] += columnHeights[target] == 0 ? h : h + verticalSpacing
-            placedCount += 1
-        }
-    }
-
-    private func shortestColumnIndex() -> Int {
-        var best = 0
-        for i in 1..<columnCount where columnHeights[i] < columnHeights[best] - 0.5 {
-            best = i
-        }
-        return best
-    }
-}
-
 // MARK: - The grid
 
 public struct LazyMasonryGrid<Item: MasonryItem, Content: View>: View {
 
     private let items: [Item]
-    private let columnCount: Int
-    private let horizontalSpacing: CGFloat
-    private let verticalSpacing: CGFloat
-    private let assignment: MasonryAssignment
-    private let pinsContentHeight: Bool
+    private let options: MasonryLayoutOptions
+    private let renderingOverscan: CGFloat
     private let content: (Item) -> Content
 
-    @State private var positioner: MasonryPositioner<Item>?
-    @State private var placedCount: Int = 0
-    @State private var measuredWidth: CGFloat = 0
-
     /// - Parameters:
-    ///   - pinsContentHeight: pins the grid to its exact computed height rather than
-    ///     letting the lazy stacks estimate it. This is what removes scroll-indicator
-    ///     drift and makes `scrollTo` land accurately, and it's safe *only* because
-    ///     every cell height here is imposed rather than measured. If you ever see
-    ///     clipping at the bottom, your arithmetic and SwiftUI's disagree — turn this
-    ///     off and find the discrepancy before turning it back on.
+    ///   - renderingOverscan: Number of viewport heights kept rendered above and below
+    ///     the visible area. Increase this to trade memory for less cell lifecycle churn.
     public init(
         items: [Item],
         columns: Int = 3,
         horizontalSpacing: CGFloat = 8,
         verticalSpacing: CGFloat = 8,
         assignment: MasonryAssignment = .balanced,
-        pinsContentHeight: Bool = true,
+        renderingOverscan: CGFloat = 1,
         @ViewBuilder content: @escaping (Item) -> Content
     ) {
         self.items = items
-        self.columnCount = max(1, columns)
-        self.horizontalSpacing = horizontalSpacing
-        self.verticalSpacing = verticalSpacing
-        self.assignment = assignment
-        self.pinsContentHeight = pinsContentHeight
+        self.options = MasonryLayoutOptions(
+            columnCount: max(1, columns),
+            horizontalSpacing: max(0, horizontalSpacing),
+            verticalSpacing: max(0, verticalSpacing),
+            assignment: assignment
+        )
+        self.renderingOverscan = max(0, renderingOverscan)
         self.content = content
     }
 
     public var body: some View {
-        // One geometry read, at the container. This is fine — it's the *per-item*
-        // measurement that breaks lazy layout, not measuring the viewport once.
-        GeometryReader { proxy in
-            ScrollView {
-                grid
-            }
-            .scrollIndicators(.hidden)
-            .onAppear { rebuild(width: proxy.size.width) }
-            .onChange(of: proxy.size.width) { _, new in rebuild(width: new) }
-            .onChange(of: columnCount) { _, _ in rebuild(width: measuredWidth) }
-            .onChange(of: items.count) { _, _ in integrateNewItems() }
-        }
-    }
-
-    @ViewBuilder
-    private var grid: some View {
-        if let positioner {
-            HStack(alignment: .top, spacing: horizontalSpacing) {
-                ForEach(0..<positioner.columnCount, id: \.self) { index in
-                    LazyVStack(spacing: verticalSpacing) {
-                        ForEach(positioner.columns[index]) { item in
-                            content(item)
-                                .frame(
-                                    width: positioner.columnWidth,
-                                    height: positioner.height(for: item)
-                                )
-                                .clipped()
-                        }
-                    }
-                    .frame(width: positioner.columnWidth)
-                }
-            }
-            .frame(
-                height: pinsContentHeight ? positioner.contentHeight : nil,
-                alignment: .top
-            )
-        } else {
-            Color.clear
-        }
-    }
-
-    // MARK: Layout lifecycle
-
-    private func columnWidth(for totalWidth: CGFloat) -> CGFloat {
-        let gutters = horizontalSpacing * CGFloat(columnCount - 1)
-        return ((totalWidth - gutters) / CGFloat(columnCount)).rounded(.down)
-    }
-
-    /// Full rebuild. Only for events that invalidate every position — rotation,
-    /// column-count change, or a wholesale data replacement.
-    private func rebuild(width: CGFloat) {
-        guard width > 0 else { return }
-        measuredWidth = width
-        var p = MasonryPositioner<Item>(
-            columnCount: columnCount,
-            columnWidth: columnWidth(for: width),
-            verticalSpacing: verticalSpacing,
-            assignment: assignment
+        MasonryCollectionView(
+            items: items,
+            options: options,
+            renderingOverscan: renderingOverscan,
+            content: content
         )
-        p.append(contentsOf: items)
-        positioner = p
-        placedCount = items.count
+    }
+}
+
+private struct MasonryLayoutOptions: Equatable {
+    let columnCount: Int
+    let horizontalSpacing: CGFloat
+    let verticalSpacing: CGFloat
+    let assignment: MasonryAssignment
+}
+
+private struct MasonrySnapshot<ID: Hashable>: Equatable {
+    let itemIDs: [ID]
+    let aspectRatios: [CGFloat]
+    let options: MasonryLayoutOptions
+}
+
+// MARK: - Virtualized UIKit bridge
+
+/// SwiftUI's `LazyVStack` estimates the off-screen height of its children. Three
+/// independent stacks therefore acquire three different estimates in a tall grid,
+/// even when every cell has an explicit frame. UICollectionView accepts all of the
+/// exact frames up front while still creating only the visible cells.
+private struct MasonryCollectionView<Item: MasonryItem, Content: View>: UIViewRepresentable {
+    let items: [Item]
+    let options: MasonryLayoutOptions
+    let renderingOverscan: CGFloat
+    let content: (Item) -> Content
+
+    private var snapshot: MasonrySnapshot<Item.ID> {
+        MasonrySnapshot(
+            itemIDs: items.map(\.id),
+            aspectRatios: items.map { item in
+                let ratio = item.aspectRatio
+                return ratio.isFinite && ratio > 0 ? ratio : 1
+            },
+            options: options
+        )
     }
 
-    /// Incremental append for pagination. O(new items), and crucially it leaves
-    /// every already-visible item exactly where it was.
-    private func integrateNewItems() {
-        guard var p = positioner else {
-            rebuild(width: measuredWidth)
-            return
+    func makeCoordinator() -> Coordinator {
+        Coordinator(items: items, content: content, snapshot: snapshot)
+    }
+
+    func makeUIView(context: Context) -> MasonryCollectionContainer {
+        let layout = MasonryCollectionLayout()
+        layout.update(aspectRatios: snapshot.aspectRatios, options: options)
+
+        let collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collectionView.backgroundColor = .clear
+        collectionView.showsVerticalScrollIndicator = false
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.dataSource = context.coordinator
+        collectionView.register(
+            UICollectionViewCell.self,
+            forCellWithReuseIdentifier: Coordinator.reuseIdentifier
+        )
+        let container = MasonryCollectionContainer(collectionView: collectionView)
+        container.renderingOverscan = renderingOverscan
+        return container
+    }
+
+    func updateUIView(_ container: MasonryCollectionContainer, context: Context) {
+        let collectionView = container.collectionView
+        let coordinator = context.coordinator
+        let oldSnapshot = coordinator.snapshot
+        let newSnapshot = snapshot
+        let dataChanged = newSnapshot.itemIDs != oldSnapshot.itemIDs
+        let layoutChanged = newSnapshot.aspectRatios != oldSnapshot.aspectRatios
+            || newSnapshot.options != oldSnapshot.options
+        let isAppend = newSnapshot.itemIDs.count > oldSnapshot.itemIDs.count
+            && newSnapshot.itemIDs.starts(with: oldSnapshot.itemIDs)
+
+        coordinator.update(items: items, content: content, snapshot: newSnapshot)
+        container.renderingOverscan = renderingOverscan
+
+        if layoutChanged {
+            let layout = collectionView.collectionViewLayout as! MasonryCollectionLayout
+            layout.update(aspectRatios: newSnapshot.aspectRatios, options: options)
+            layout.invalidateLayout()
         }
-        // Shrinking or reordering means the tail no longer matches — start over.
-        guard items.count > placedCount else {
-            rebuild(width: measuredWidth)
-            return
+        if dataChanged {
+            if isAppend {
+                collectionView.insertItems(at: (oldSnapshot.itemIDs.count..<items.count).map {
+                    IndexPath(item: $0, section: 0)
+                })
+            } else {
+                collectionView.reloadData()
+            }
         }
-        p.append(contentsOf: items[placedCount...])
-        positioner = p
-        placedCount = items.count
+    }
+
+    final class Coordinator: NSObject, UICollectionViewDataSource {
+        static var reuseIdentifier: String { "MasonryCell" }
+
+        private var items: [Item]
+        private var content: (Item) -> Content
+        fileprivate var snapshot: MasonrySnapshot<Item.ID>
+
+        init(
+            items: [Item],
+            content: @escaping (Item) -> Content,
+            snapshot: MasonrySnapshot<Item.ID>
+        ) {
+            self.items = items
+            self.content = content
+            self.snapshot = snapshot
+        }
+
+        fileprivate func update(
+            items: [Item],
+            content: @escaping (Item) -> Content,
+            snapshot: MasonrySnapshot<Item.ID>
+        ) {
+            self.items = items
+            self.content = content
+            self.snapshot = snapshot
+        }
+
+        func collectionView(
+            _ collectionView: UICollectionView,
+            numberOfItemsInSection section: Int
+        ) -> Int {
+            items.count
+        }
+
+        func collectionView(
+            _ collectionView: UICollectionView,
+            cellForItemAt indexPath: IndexPath
+        ) -> UICollectionViewCell {
+            let cell = collectionView.dequeueReusableCell(
+                withReuseIdentifier: Self.reuseIdentifier,
+                for: indexPath
+            )
+            cell.backgroundColor = .clear
+            cell.clipsToBounds = true
+            cell.contentConfiguration = UIHostingConfiguration {
+                content(items[indexPath.item])
+            }
+            .margins(.all, 0)
+            return cell
+        }
+    }
+}
+
+/// Makes the collection's real viewport larger than the visible SwiftUI view.
+/// UICollectionView only retains cells that intersect its bounds, so returning
+/// extra layout attributes alone is not sufficient to implement overscan.
+private final class MasonryCollectionContainer: UIView {
+    let collectionView: UICollectionView
+
+    var renderingOverscan: CGFloat = 0 {
+        didSet {
+            guard renderingOverscan != oldValue else { return }
+            setNeedsLayout()
+        }
+    }
+
+    private var currentBuffer: CGFloat = 0
+
+    init(collectionView: UICollectionView) {
+        self.collectionView = collectionView
+        super.init(frame: .zero)
+        backgroundColor = .clear
+        clipsToBounds = false
+        addSubview(collectionView)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        let newBuffer = bounds.height * renderingOverscan
+        let logicalOffset = collectionView.contentOffset.y + currentBuffer
+        collectionView.frame = bounds.insetBy(dx: 0, dy: -newBuffer)
+
+        guard newBuffer != currentBuffer else { return }
+        collectionView.contentInset = UIEdgeInsets(
+            top: newBuffer,
+            left: 0,
+            bottom: newBuffer,
+            right: 0
+        )
+        collectionView.contentOffset.y = logicalOffset - newBuffer
+        currentBuffer = newBuffer
+    }
+}
+
+private final class MasonryCollectionLayout: UICollectionViewLayout {
+    private var aspectRatios: [CGFloat] = []
+    private var options = MasonryLayoutOptions(
+        columnCount: 1,
+        horizontalSpacing: 0,
+        verticalSpacing: 0,
+        assignment: .balanced
+    )
+
+    private var attributesByItem: [UICollectionViewLayoutAttributes] = []
+    private var attributesByMinY: [UICollectionViewLayoutAttributes] = []
+    private var contentSize: CGSize = .zero
+    private var maximumItemHeight: CGFloat = 0
+    private var preparedWidth: CGFloat = -1
+
+    func update(aspectRatios: [CGFloat], options: MasonryLayoutOptions) {
+        self.aspectRatios = aspectRatios
+        self.options = options
+        preparedWidth = -1
+    }
+
+    override func prepare() {
+        super.prepare()
+        guard let collectionView else { return }
+        let width = collectionView.bounds.width
+        guard width > 0, width != preparedWidth else { return }
+
+        let gutters = options.horizontalSpacing * CGFloat(options.columnCount - 1)
+        let columnWidth = max(
+            0,
+            ((width - gutters) / CGFloat(options.columnCount)).rounded(.down)
+        )
+        let usedWidth = columnWidth * CGFloat(options.columnCount) + gutters
+        let leadingInset = ((width - usedWidth) / 2).rounded(.down)
+        var columnHeights = Array(repeating: CGFloat.zero, count: options.columnCount)
+
+        attributesByItem = aspectRatios.enumerated().map { index, aspectRatio in
+            let column = columnIndex(for: index, heights: columnHeights)
+            let height = (columnWidth / aspectRatio).rounded()
+            let y = columnHeights[column] == 0
+                ? 0
+                : columnHeights[column] + options.verticalSpacing
+            let attributes = UICollectionViewLayoutAttributes(
+                forCellWith: IndexPath(item: index, section: 0)
+            )
+            attributes.frame = CGRect(
+                x: leadingInset + CGFloat(column) * (columnWidth + options.horizontalSpacing),
+                y: y,
+                width: columnWidth,
+                height: height
+            )
+            columnHeights[column] = y + height
+            return attributes
+        }
+        attributesByMinY = attributesByItem.sorted { $0.frame.minY < $1.frame.minY }
+        maximumItemHeight = attributesByItem.lazy.map(\.frame.height).max() ?? 0
+        contentSize = CGSize(width: width, height: columnHeights.max() ?? 0)
+        preparedWidth = width
+    }
+
+    override var collectionViewContentSize: CGSize { contentSize }
+
+    override func layoutAttributesForElements(
+        in rect: CGRect
+    ) -> [UICollectionViewLayoutAttributes]? {
+        let earliestY = rect.minY - maximumItemHeight
+        let start = firstAttributeIndex(atOrAfter: earliestY)
+        var result: [UICollectionViewLayoutAttributes] = []
+
+        for attributes in attributesByMinY[start...] {
+            if attributes.frame.minY > rect.maxY { break }
+            if attributes.frame.intersects(rect) {
+                result.append(attributes)
+            }
+        }
+        return result
+    }
+
+    override func layoutAttributesForItem(
+        at indexPath: IndexPath
+    ) -> UICollectionViewLayoutAttributes? {
+        guard attributesByItem.indices.contains(indexPath.item) else { return nil }
+        return attributesByItem[indexPath.item]
+    }
+
+    override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
+        guard let collectionView else { return false }
+        return newBounds.width != collectionView.bounds.width
+    }
+
+    private func columnIndex(for itemIndex: Int, heights: [CGFloat]) -> Int {
+        guard options.assignment == .balanced else {
+            return itemIndex % options.columnCount
+        }
+
+        var shortest = 0
+        for index in heights.indices.dropFirst()
+            where heights[index] < heights[shortest] - 0.5 {
+            shortest = index
+        }
+        return shortest
+    }
+
+    private func firstAttributeIndex(atOrAfter minY: CGFloat) -> Int {
+        var lower = 0
+        var upper = attributesByMinY.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            if attributesByMinY[middle].frame.minY < minY {
+                lower = middle + 1
+            } else {
+                upper = middle
+            }
+        }
+        return lower
     }
 }
 
@@ -233,7 +389,7 @@ private struct PreviewPhoto: MasonryItem {
 }
 
 private struct MasonryPreview: View {
-    private let photos: [PreviewPhoto] = (0..<60).map { seed in
+    private let photos: [PreviewPhoto] = (0..<100).map { seed in
         let heights: [CGFloat] = [600, 800, 1000, 1200, 1400]
         return PreviewPhoto(
             id: seed,
@@ -247,8 +403,8 @@ private struct MasonryPreview: View {
         LazyMasonryGrid(
             items: photos,
             columns: 3,
-            horizontalSpacing: 8,
-            verticalSpacing: 8
+            horizontalSpacing: 16,
+            verticalSpacing: 12
         ) { photo in
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color(hue: photo.hue, saturation: 0.5, brightness: 0.85))
@@ -256,12 +412,6 @@ private struct MasonryPreview: View {
                     Text("\(photo.id)")
                         .font(.caption)
                         .foregroundStyle(.white)
-                }
-                .onAppear {
-                    print("[Masonry Preview] rendered rectangle \(photo.id)")
-                }
-                .onDisappear {
-                    print("[Masonry Preview] unrendered rectangle \(photo.id)")
                 }
         }
         .padding(.horizontal, 16)

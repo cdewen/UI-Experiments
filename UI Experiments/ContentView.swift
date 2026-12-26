@@ -54,6 +54,10 @@ struct ContentView: View {
                     AlbumCoverFlowView()
                 }
 
+                NavigationLink("Demo Video") {
+                    DemoVideoView()
+                }
+
                 NavigationLink("Bottom Tabs") {
                     BottomTabsDemo()
                 }
@@ -80,6 +84,18 @@ struct ContentView: View {
 
                 NavigationLink("Activity Status Picker") {
                     ModalView()
+                }
+
+                NavigationLink("Items / Outfits Toggle") {
+                    ItemsOutfitsToggle()
+                }
+                
+                NavigationLink("Omen Cards") {
+                    CardGridView()
+                }
+
+                NavigationLink("Task Lists") {
+                    TaskLists()
                 }
             }
             .navigationTitle("UI Experiments")

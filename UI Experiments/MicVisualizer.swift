@@ -5,16 +5,26 @@ import AVFoundation
 import Accelerate
 
 struct MicVisualizer: View {
+    let isEnabled: Bool
+    let baseTrackVolume: Float
     @StateObject private var model = SiriWaveModel()
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPresented = false
     @State private var isShowingTuning = false
 
+    init(isEnabled: Bool = true, baseTrackVolume: Float = 1) {
+        self.isEnabled = isEnabled
+        self.baseTrackVolume = baseTrackVolume
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             SiriWaveMetalView(
                 signal: model.signal,
+                // Keep the Metal renderer warm even when an embedding view is
+                // visually collapsed. Pausing and resuming its CAMetalLayer
+                // during a transform can leave it without a drawable.
                 isActive: isPresented && scenePhase == .active,
                 reduceMotion: reduceMotion,
                 tuning: model.tuning
@@ -62,7 +72,17 @@ struct MicVisualizer: View {
         }
         .onAppear {
             isPresented = true
-            model.startConversationLoop()
+            model.setBaseTrackVolume(baseTrackVolume)
+            if isEnabled {
+                model.startBaseTrackLoop()
+            }
+        }
+        .onChange(of: isEnabled) { _, enabled in
+            if enabled {
+                model.startBaseTrackLoop()
+            } else {
+                model.stopAllAudio()
+            }
         }
         .onDisappear {
             isPresented = false
@@ -238,27 +258,31 @@ private final class SiriWaveModel: ObservableObject {
         }
 
         isChangingMicrophone = true
-        signal.stopConversationLoop()
+        signal.stopBaseTrackLoop()
         let enabled = await signal.enableMicrophone()
         microphoneIsActive = enabled
-        if !enabled { startConversationLoop() }
+        if !enabled { startBaseTrackLoop() }
         isChangingMicrophone = false
     }
 
     func stopMicrophone() {
         signal.disableMicrophone()
         microphoneIsActive = false
-        startConversationLoop()
+        startBaseTrackLoop()
     }
 
-    func startConversationLoop() {
+    func startBaseTrackLoop() {
         guard !microphoneIsActive else { return }
-        _ = signal.startConversationLoop()
+        _ = signal.startBaseTrackLoop()
+    }
+
+    func setBaseTrackVolume(_ volume: Float) {
+        signal.setBaseTrackVolume(volume)
     }
 
     func stopAllAudio() {
         signal.disableMicrophone()
-        signal.stopConversationLoop()
+        signal.stopBaseTrackLoop()
         microphoneIsActive = false
     }
 
@@ -283,10 +307,11 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
 
     private var microphoneEngine: AVAudioEngine?
     private var playbackEngine: AVAudioEngine?
-    private var conversationPlayer: AVAudioPlayerNode?
-    private var conversationBuffer: AVAudioPCMBuffer?
+    private var baseTrackPlayer: AVAudioPlayerNode?
+    private var baseTrackBuffer: AVAudioPCMBuffer?
+    private var baseTrackVolume: Float = 1
     private var rawBands = AudioBands()
-    // 0 = procedural fallback, 1 = bundled conversation, 2 = microphone.
+    // 0 = procedural fallback, 1 = bundled base track, 2 = microphone.
     private var inputMode = 0
     private var analysisGeneration: UInt = 0
     private var tuning = SiriTuning()
@@ -330,6 +355,12 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
 
     func setTuning(_ newValue: SiriTuning) {
         lock.withLock { tuning = newValue }
+    }
+
+    func setBaseTrackVolume(_ newValue: Float) {
+        let volume = min(max(newValue, 0), 1)
+        lock.withLock { baseTrackVolume = volume }
+        playbackEngine?.mainMixerNode.outputVolume = volume
     }
 
     func enableMicrophone() async -> Bool {
@@ -381,14 +412,14 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
         }
     }
 
-    func startConversationLoop() -> Bool {
+    func startBaseTrackLoop() -> Bool {
         if lock.withLock({ inputMode == 1 }) { return true }
         guard lock.withLock({ inputMode != 2 }),
-              let url = Bundle.main.url(forResource: "conversation", withExtension: "mp3") else {
+              let url = Bundle.main.url(forResource: "basetrack", withExtension: "mp3") else {
             return false
         }
 
-        stopConversationLoop()
+        stopBaseTrackLoop()
 
         do {
             let session = AVAudioSession.sharedInstance()
@@ -415,50 +446,52 @@ private nonisolated final class SiriSignalSource: @unchecked Sendable {
                 return analysisGeneration
             }
 
-            let mixer = engine.mainMixerNode
-            mixer.installTap(onBus: 0, bufferSize: AVAudioFrameCount(fftSize), format: nil) { [weak self] buffer, _ in
+            // Analyse the source before the output mixer gain. Adjusting the
+            // audible background level should not make the visualizer shrink.
+            player.installTap(onBus: 0, bufferSize: AVAudioFrameCount(fftSize), format: file.processingFormat) { [weak self] buffer, _ in
                 self?.consume(buffer, sampleRate: Float(buffer.format.sampleRate), generation: generation)
             }
+            engine.mainMixerNode.outputVolume = lock.withLock { baseTrackVolume }
 
             playbackEngine = engine
-            conversationPlayer = player
-            conversationBuffer = decoded
+            baseTrackPlayer = player
+            baseTrackBuffer = decoded
             engine.prepare()
             try engine.start()
             player.scheduleBuffer(decoded, at: nil, options: .loops)
             player.play()
             return true
         } catch {
-            stopConversationLoop()
+            stopBaseTrackLoop()
             return false
         }
     }
 
-    func stopConversationLoop() {
-        conversationPlayer?.stop()
+    func stopBaseTrackLoop() {
+        baseTrackPlayer?.removeTap(onBus: 0)
+        baseTrackPlayer?.stop()
         if let engine = playbackEngine {
-            engine.mainMixerNode.removeTap(onBus: 0)
             engine.stop()
         }
-        conversationPlayer = nil
-        conversationBuffer = nil
+        baseTrackPlayer = nil
+        baseTrackBuffer = nil
         playbackEngine = nil
 
-        let wasConversation = lock.withLock { () -> Bool in
+        let wasBaseTrack = lock.withLock { () -> Bool in
             guard inputMode == 1 else { return false }
             analysisGeneration &+= 1
             inputMode = 0
             rawBands = AudioBands()
             return true
         }
-        if wasConversation {
+        if wasBaseTrack {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
     }
 
     func stopAllAudio() {
         disableMicrophone()
-        stopConversationLoop()
+        stopBaseTrackLoop()
     }
 
     private func consume(_ buffer: AVAudioPCMBuffer, sampleRate: Float, generation: UInt) {

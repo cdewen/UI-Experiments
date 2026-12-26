@@ -37,7 +37,7 @@ struct UnsplashPhoto: MasonryItem, Decodable {
     }
 }
 
-struct UnsplashAPIClient {
+nonisolated struct UnsplashAPIClient {
     let perPage = 30
 
     func photos(page: Int) async throws -> [UnsplashPhoto] {

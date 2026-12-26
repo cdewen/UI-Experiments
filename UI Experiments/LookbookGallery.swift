@@ -27,7 +27,6 @@ struct LookbookGalleryView: View {
     @State private var scale: CGFloat = 2
     @State private var gestureStartScale: CGFloat = 2
     @State private var selectedIndex: Int?
-    @State private var pagerPosition: Int?
     @State private var gridScrollTarget: Int?
     @State private var transitionProgress: CGFloat = 0
     @State private var isShowingHero = false
@@ -61,6 +60,16 @@ struct LookbookGalleryView: View {
 
     private var currentIndex: Int {
         selectedIndex ?? 0
+    }
+
+    private var detailSelection: Binding<Int?> {
+        Binding(
+            get: { selectedIndex },
+            set: { index in
+                guard !isShowingHero else { return }
+                selectedIndex = index
+            }
+        )
     }
 
     private var magnify: some Gesture {
@@ -188,19 +197,13 @@ struct LookbookGalleryView: View {
             }
             .scrollIndicators(.hidden)
             .scrollTargetBehavior(.paging)
-            .scrollPosition(id: $pagerPosition)
+            .scrollPosition(id: detailSelection)
             .scrollDisabled(isDraggingToDismiss)
             .opacity(isShowingHero ? 0 : 1)
             .anchorPreference(key: LookFrames.self, value: .bounds) {
                 [.detail: $0]
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onChange(of: pagerPosition) { _, newPosition in
-                guard !isDraggingToDismiss,
-                      !isShowingHero,
-                      let newPosition else { return }
-                selectedIndex = newPosition
-            }
 
             HStack(alignment: .top, spacing: 16) {
                 Text("\(currentIndex + 1) / \(allImages.count)")
@@ -253,7 +256,6 @@ struct LookbookGalleryView: View {
         transitionProgress = 0
         isShowingHero = true
         selectedIndex = index
-        pagerPosition = index
         dismissDrag = .zero
         isDraggingToDismiss = false
 
@@ -263,7 +265,7 @@ struct LookbookGalleryView: View {
         } completion: {
             withoutAnimation {
                 isShowingHero = false
-                gridScrollTarget = selectedIndex
+                gridScrollTarget = index
             }
         }
     }
@@ -302,7 +304,6 @@ struct LookbookGalleryView: View {
                     withoutAnimation {
                         isDraggingToDismiss = true
                         isShowingHero = true
-                        pagerPosition = selectedIndex
                     }
                 }
 
@@ -329,9 +330,6 @@ struct LookbookGalleryView: View {
                     withoutAnimation {
                         if commit {
                             selectedIndex = nil
-                            pagerPosition = nil
-                        } else {
-                            pagerPosition = selectedIndex
                         }
                         isShowingHero = false
                         isDraggingToDismiss = false
