@@ -77,6 +77,10 @@ struct ContentView: View {
                 NavigationLink("Activity Status Picker") {
                     ActivityStatusPickerView()
                 }
+
+                NavigationLink("Quadra") {
+                    QuadraView()
+                }
             }
             .navigationTitle("UI Experiments")
         }
