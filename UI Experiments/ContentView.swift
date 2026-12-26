@@ -97,6 +97,10 @@ struct ContentView: View {
                 NavigationLink("Task Lists") {
                     TaskLists()
                 }
+
+                NavigationLink("Quadra") {
+                    QuadraView()
+                }
             }
             .navigationTitle("UI Experiments")
         }
